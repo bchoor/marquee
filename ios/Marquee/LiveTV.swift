@@ -160,7 +160,7 @@ private struct TVForm:View {
                     if !draft.direct { field("XMLTV URL (optional)",$draft.guide) }
                     Toggle("Show addresses",isOn:$visible)
                 } footer: {
-                    Text("Prefer HTTPS. Plain HTTP is unencrypted and may be blocked by iOS. Never include login details." +
+                    Text("Prefer HTTPS. Plain HTTP is unencrypted. Never include login details." +
                          (draft.direct ? "" : " XMLTV supports .xml and .xml.gz."))
                 }
                 if let issue = model.issue { Text(issue).foregroundStyle(Look.warn) }
@@ -184,18 +184,16 @@ struct LiveGuide:View {
     private var account:Account { get { store.account } nonmutating set { store.account = newValue } }
     @State private var page = LivePage()
     @State private var query = LiveQuery()
-    @State private var warning:LiveChannel?
     private struct Request:Equatable {
         let query:LiveQuery
         let revision:Int
         let direct:[Source]
     }
-    /// Every copy goes to the player, best first. Unencrypted ones open by themselves only after the warning.
-    private func open(_ channel:LiveChannel,plain:Bool = false) {
+    /// Every copy goes to the player, best first.
+    private func open(_ channel:LiveChannel) {
         let sources = channel.copies.map { copy in
             var source = Stream(url:copy.channel.url,label:channel.name)
             source.lines = copy.lines > 0 ? copy.lines : nil
-            source.confirmedLiveHTTP = plain
             return source
         }
         let movie = Movie(id:channel.id.uuidString,type:"tv",name:channel.name)
@@ -205,8 +203,7 @@ struct LiveGuide:View {
         let channel = item.channel
         return HStack(spacing:12) {
             Button {
-                if channel.copies[0].channel.url.scheme?.lowercased() == "http" { warning = channel }
-                else { open(channel) }
+                open(channel)
             } label: {
                 HStack(spacing:12) {
                     Image(systemName:"play.circle.fill").font(.title).foregroundStyle(Look.accent)
@@ -279,10 +276,6 @@ struct LiveGuide:View {
                     do { try await Task.sleep(for:.seconds(60)) } catch { return }
                 }
             }
-            .alert("Unencrypted channel",isPresented:Binding(get:{ warning != nil },set:{ if !$0 { warning = nil } }),presenting:warning) { channel in
-                Button("Play once") { open(channel,plain:true) }
-                Button("Cancel",role:.cancel) {}
-            } message: { _ in Text("This HTTP stream can be observed or modified on the network. Only continue if you trust it.") }
         }
     }
 }

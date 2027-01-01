@@ -321,7 +321,7 @@ actor Stremio {
                   let addons = collection["addons"] as? [[String:Any]] else { throw Failure.incomplete }
             let sources: [Source] = addons.compactMap { addon in
                 guard let address = addon["transportUrl"] as? String, let url = URL(string:address),
-                      url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
+                      ["https","http"].contains(url.scheme?.lowercased() ?? ""), let host = url.host, !host.isEmpty,
                       url.user == nil, url.password == nil else { return nil }
                 return Source(url:address,enabled:true,name:(addon["manifest"] as? [String:Any])?["name"] as? String)
             }

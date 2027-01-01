@@ -33,6 +33,8 @@ struct SourceList:View {
     var chosen:UUID?
     /// What picking a source would lead to, under each one
     var note:((Stream) -> (text:String,color:Color))?
+    /// The search field was tapped, so the page can make room above the keyboard
+    var typing:() -> Void = {}
     let play:([Stream]) -> Void
     @Environment(Store.self) private var store
     @State private var everything = false
@@ -49,7 +51,7 @@ struct SourceList:View {
         let ask = Ask(sift:sift,list:ranked.stamp)
         VStack(alignment:.leading,spacing:12) {
             if titled { Text("Sources").font(.title3.bold()) }
-            if ranked.count > 0 { SiftBar(sift:self.sift,result:sifted) }
+            if ranked.count > 0 { SiftBar(sift:self.sift,result:sifted,began:typing) }
             if !sift.on { Segments(options:[(false,"For this \(name) · \(ranked.best.count)"),(true,"Everything · \(ranked.count)")],picked:$everything) }
             if finder.busy { HStack(spacing:8) { ProgressView().controlSize(.small); Text("Asking your add-ons") }.font(.footnote).foregroundStyle(Look.muted) }
             if sift.on {
@@ -72,8 +74,8 @@ struct SourceList:View {
         }
         .onAppear { if note != nil { more = true; open = [.big] } }
         .task(id:ask) {
-            let all = ranked.all
-            let now = await Task.detached(priority:.userInitiated) { sift.run(all) }.value
+            let all = ranked.all, order = finder.rows
+            let now = await Task.detached(priority:.userInitiated) { sift.run(all,order:order) }.value
             if !Task.isCancelled { sifted = now; done = ask }
         }
     }

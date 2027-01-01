@@ -70,13 +70,12 @@ struct Manifest: Decodable {
         if resource == "catalog" {
             return catalogs?.contains { $0.type == type && $0.id == id } == true
         }
-        // As in stremio-core, only a short resource uses manifest-wide constraints.
-        guard let rule = resources.first(where:{ $0.name == resource }) else { return false }
-        let allowed = rule.shortForm ? types : rule.types
-        guard allowed?.contains(type) == true else { return false }
-        let prefixes = rule.shortForm ? idPrefixes : rule.idPrefixes
-        guard let prefixes, !prefixes.isEmpty else { return true }
-        return prefixes.contains { id.hasPrefix($0) }
+        // As on the TV: what a resource leaves out comes from the manifest, and what neither says is no limit
+        return resources.contains { rule in
+            guard rule.name == resource, (rule.types ?? types)?.contains(type) != false else { return false }
+            guard let prefixes = rule.idPrefixes ?? idPrefixes, !prefixes.isEmpty else { return true }
+            return prefixes.contains { id.hasPrefix($0) }
+        }
     }
 }
 /// Reads a field that add-ons send as text, a number or not at all
@@ -200,7 +199,6 @@ struct Shelf: Identifiable, Codable {
     var movies: [Movie]
 }
 struct Stream: Identifiable {
-    var confirmedLiveHTTP = false
     let id = UUID()
     let url: URL
     let label: String
@@ -344,29 +342,22 @@ extension Source {
 
 func lookupMessage(_ error: Error) -> String {
     if let http = error as? LookupFailure {
-        let advice: String
         switch http.status {
-        case 404: advice = "No resource at this address. Check whether the add-on supports this title."
-        case 401,403: advice = "Access denied. Check the add-on account."
-        case 429: advice = "Request limit reached. Try again later."
-        case 500...599: advice = "Service unavailable. Try again later."
-        default: advice = "The add-on rejected the request."
+        case 401,403: return "It refused the request. Check your account with this add-on."
+        case 404: return "It has nothing at this address."
+        case 429: return "It was asked too often. Try again later."
+        case 500...599: return "It has a problem of its own. Try again later."
+        default: return "It turned the request down."
         }
-        return "\(advice) (HTTP \(http.status))"
     }
-    if error is DecodingError { return "Unexpected response. The add-on didn’t return a stream list." }
-    if let e = error as? URLError {
-        let advice: String
-        switch e.code {
-        case .badURL: advice = "Invalid add-on address. Check the configuration."
-        case .unsupportedURL: advice = "Unsupported address. Use an HTTPS add-on."
-        case .notConnectedToInternet,.networkConnectionLost,.timedOut: advice = "Connection interrupted. Check your network and refresh."
-        case .secureConnectionFailed,.serverCertificateUntrusted: advice = "Secure connection failed. Check with the add-on operator."
-        default: advice = "Couldn’t reach the add-on. Try again later."
-        }
-        return "\(advice) (\(e.errorCode))"
+    if error is DecodingError { return "It answered with something this app can’t read." }
+    switch (error as? URLError)?.code {
+    case .badURL?,.unsupportedURL?: return "Its address can’t be used. Check how it is set up."
+    case .notConnectedToInternet?: return "There is no internet connection."
+    case .timedOut?: return "It took too long to answer."
+    case .secureConnectionFailed?,.serverCertificateUntrusted?: return "Its secure connection failed."
+    default: return "Couldn’t reach it. Try again later."
     }
-    return "Lookup failed. Try refreshing."
 }
 
 struct StreamResponse: Decodable {
@@ -413,7 +404,7 @@ struct StreamResponse: Decodable {
             guard let address = row.url, !address.isEmpty else { indirect += 1; continue }
             guard let url = URL(string:address.trimmingCharacters(in:.whitespacesAndNewlines)),
                   let scheme = url.scheme else { invalid += 1; continue }
-            guard scheme.lowercased() == "https" else { unsupported += 1; continue }
+            guard ["https","http"].contains(scheme.lowercased()) else { unsupported += 1; continue }
             guard let host = url.host, !host.isEmpty,
                   url.user == nil, url.password == nil else { invalid += 1; continue }
             let label = source.safeName ?? "Add-on \(index+1)"
@@ -438,7 +429,7 @@ struct StreamResponse: Decodable {
         }
         var issues: [String] = []
         if invalid > 0 { issues.append("\(invalid) malformed entries") }
-        if unsupported > 0 { issues.append("\(unsupported) skipped because only HTTPS is supported") }
+        if unsupported > 0 { issues.append("\(unsupported) with a kind of link this app can’t play") }
         if indirect > 0 { issues.append("\(indirect) without a direct link") }
         if streams.isEmpty { issues.append("No matches for this title or episode.") }
         if !choices.isEmpty { issues.insert("Direct links returned · \(choices.count)",at:0) }

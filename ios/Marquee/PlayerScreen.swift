@@ -37,7 +37,6 @@ struct PlayerScreen:View {
     /// A better source than the one playing, offered once for each source tried
     @State private var offer:LiveOffer?
     /// An unencrypted source picked by hand, waiting for the go-ahead
-    @State private var unsafe:Int?
 
     init(first:PlayItem) {
         self.first = first
@@ -84,10 +83,6 @@ struct PlayerScreen:View {
         .foregroundStyle(Look.text).tint(Look.accent).preferredColorScheme(.dark).statusBarHidden(!showing || height == .compact).persistentSystemOverlays(showing ? .automatic : .hidden)
         .overlay(alignment:.bottom) { if let offer, floating.step != .on, panel == nil { offerCard(offer) } }
         .sheet(item:$panel) { sheet($0) }
-        .alert("Unencrypted channel",isPresented:Binding(get:{ unsafe != nil },set:{ if !$0 { unsafe = nil } }),presenting:unsafe) { index in
-            Button("Play once") { item.streams[index].confirmedLiveHTTP = true; tune(index) }
-            Button("Cancel",role:.cancel) {}
-        } message: { _ in Text("This HTTP stream can be observed or modified on the network. Only continue if you trust it.") }
         .task(id:attempt) { await check() }
         .task(id:offer) { guard offer != nil else { return }; do { try await Task.sleep(for:.seconds(10)); offer = nil } catch {} }
         .task(id:attempt) { await begin() }
@@ -180,10 +175,8 @@ struct PlayerScreen:View {
         else if let spare { move(spare.index,settled:true) }
     }
     // MARK: Live sources
-    private func playable(_ source:Stream) -> Bool { source.confirmedLiveHTTP || source.url.scheme?.lowercased() != "http" }
     private func tune(_ index:Int) {
         guard item.streams.indices.contains(index) else { return }
-        if !playable(item.streams[index]) { unsafe = index; return }
         offer = nil
         panel = nil
         floating.close()
@@ -193,7 +186,7 @@ struct PlayerScreen:View {
     /// A live source that fails, at the start or later, gives way to the next one
     private func nextChannelSource() {
         guard engine.failure != nil, item.streams.count > 1 else { return }
-        guard let next = item.streams.indices.first(where:{ $0 > attempt.index && playable(item.streams[$0]) }) else { return }
+        guard let next = item.streams.indices.first(where:{ $0 > attempt.index }) else { return }
         notice = "Trying source \(next+1) of \(item.streams.count)"
         tune(next)
     }
@@ -213,7 +206,7 @@ struct PlayerScreen:View {
             let asked = panel == .sources
             guard asked || smooth >= 20 && !store.cellular else { continue }
             if checks.busy != nil { continue }
-            if let next = item.streams.indices.first(where:{ $0 != attempt.index && playable(item.streams[$0]) && checks.due(item.streams[$0].url) }) {
+            if let next = item.streams.indices.first(where:{ $0 != attempt.index && checks.due(item.streams[$0].url) }) {
                 let url = item.streams[next].url
                 checks.busy = url
                 running = Task { await checks.run(url) }
@@ -229,7 +222,7 @@ struct PlayerScreen:View {
     }
     private var pictureLines:Int { Int(engine.metrics["height"] ?? "") ?? stream?.lines ?? 0 }
     private func better() -> LiveOffer? {
-        let others = item.streams.indices.filter { $0 != attempt.index && playable(item.streams[$0]) }
+        let others = item.streams.indices.filter { $0 != attempt.index }
             .compactMap { i in checks.result(item.streams[i].url).map { (i,$0) } }
         return LiveOffer.pick(others,lines:pictureLines,spoken:spoken,want:Tongue.audio)
     }
@@ -310,7 +303,7 @@ struct PlayerScreen:View {
     /// Too narrow for every button
     private var upright:Bool { Turning.possible && height != .compact }
     private var fillName:String { fill ? "Fit" : "Fill" }
-    private var fillIcon:String { fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right" }
+    private var fillIcon:String { fill ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward" }
     private func skip(_ seconds:Double) {
         guard engine.seekable && !dragging && !item.live else { return }
         if showing { reveal() }
@@ -404,7 +397,7 @@ struct PlayerScreen:View {
                 else if engine.seekable { TravelBar(engine:engine,dragging:$dragging,peek:peek,ahead:ahead) }
                 else { Text("This source can’t be scrubbed").font(.footnote).foregroundStyle(Look.muted).frame(height:50) }
                 if Turning.possible {
-                    HStack { Spacer(); round(height == .compact ? "Turn upright" : "Turn sideways","rotate.right") { Turning.turn(to:height == .compact ? .portrait : Turning.sideways) }.accessibilityIdentifier("turn") }
+                    HStack { Spacer(); round(height == .compact ? "Leave full screen" : "Full screen",height == .compact ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { Turning.turn(to:height == .compact ? .portrait : Turning.sideways) }.accessibilityIdentifier("turn") }
                 }
             }.padding(.horizontal,20)
             HStack(spacing:36) {
@@ -480,24 +473,28 @@ struct PlayerScreen:View {
 /// How an iPhone's player lies. It follows the phone; the button turns it by hand, also with the rotation lock on.
 @MainActor enum Turning {
     static let possible = UIDevice.current.userInterfaceIdiom == .phone
-    /// Set by the button, and held until the phone itself is turned that way
-    private static var held:UIInterfaceOrientationMask?
+    /// Set by the button, and held until the phone itself is turned
+    private static var held = false
+    /// How the phone lay when last felt, and when the button was tapped. Flat on a table says nothing.
+    private static var sideLying = false, before = false
 
     static func follow() {
         guard possible else { return }
-        held = nil
+        held = false
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        sideLying = UIDevice.current.orientation.isLandscape
         allow(.allButUpsideDown)
     }
     static func stop() {
         guard possible else { return }
-        held = nil
+        held = false
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
         turn(to:.portrait)
-        held = nil
+        held = false
     }
     static func turn(to way:UIInterfaceOrientationMask) {
-        held = way
+        held = true
+        before = sideLying
         allow(way)
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.requestGeometryUpdate(.iOS(interfaceOrientations:way)) }
     }
@@ -505,8 +502,10 @@ struct PlayerScreen:View {
     static var sideways:UIInterfaceOrientationMask { UIDevice.current.orientation == .landscapeRight ? .landscapeLeft : .landscapeRight }
     static func felt() {
         let now = UIDevice.current.orientation
-        guard let held, held == .portrait ? now == .portrait : now.isLandscape else { return }
-        Self.held = nil
+        guard now.isLandscape || now == .portrait else { return }
+        sideLying = now.isLandscape
+        guard held, sideLying != before else { return }
+        held = false
         allow(.allButUpsideDown)
     }
     private static func allow(_ ways:UIInterfaceOrientationMask) {

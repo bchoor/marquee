@@ -310,7 +310,7 @@ final class Wire:@unchecked Sendable {
     nonisolated static func reading(_ stream:Stream) throws -> (path:String,settings:[(String,String)]) {
         let url = stream.url
         let local = url.isFileURL && url.standardizedFileURL.path.hasPrefix(Transfers.folder.standardizedFileURL.path + "/")
-        let plain = stream.confirmedLiveHTTP && url.scheme?.lowercased() == "http"
+        let plain = url.scheme?.lowercased() == "http"
         guard local || ((plain || url.scheme?.lowercased() == "https") && url.host?.isEmpty == false &&
                         url.user == nil && url.password == nil) else { throw Failure.unsupported }
         let protocols = local ? "file,crypto" : (plain ? "http,https,tls,tcp,crypto" : "https,tls,tcp,crypto")
@@ -421,7 +421,7 @@ final class Wire:@unchecked Sendable {
             guard !Task.isCancelled else { return }
             if let reason = error as? Failure {
                 switch reason {
-                case .unsupported: failure = "Choose a direct HTTPS video or HLS stream."
+                case .unsupported: failure = "This kind of link can’t be played here."
                 case .setup: failure = "The video renderer could not start."
                 case .decode: failure = openFailure
                 case .trust: failure = "The app’s trusted certificates are missing or damaged. Reinstall a verified build."

@@ -106,9 +106,8 @@ rows the playlist tags with the same `x-same-channel` value. The Sources button
 in the player lists them and switches between them.
 
 Use authorized feeds over HTTPS. The app uses the system network policy for
-playlist and guide imports and refuses HTTPS downgrades. Unencrypted HTTP
-channel playback requires a one-time confirmation for each opening. This
-does not change add-on source eligibility. Certificate validation stays on.
+playlist and guide imports and refuses HTTPS downgrades. A channel at a plain
+HTTP address plays without a prompt. Certificate validation stays on.
 
 Imports are URL-based. The app accepts UTF-8 playlists up to 16 MiB and
 30,000 channels and guides up to 96 MiB expanded and 100,000 matching
