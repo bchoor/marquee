@@ -103,10 +103,16 @@ or play a channel. Current and next listings match tvg-id to XMLTV channel IDs.
 Refresh in Settings to update the rolling 24-hour guide. Logo addresses are
 parsed without automatically contacting third-party image hosts.
 
+A channel the playlist carries more than once is one row with several sources:
+one group's rows with the same tvg-id (else the same name), and rows the
+playlist tags with the same `x-same-channel` value. The player lists them best
+first and switches between them. On Wi-Fi it checks the others once playback is
+steady and moves to a better one by itself, once. A source you pick stays. On
+cellular it starts on the best listed one and checks only while the list is open.
+
 Use authorized feeds over HTTPS. The app uses the system network policy for
-playlist and guide imports and refuses HTTPS downgrades. Unencrypted HTTP
-channel playback requires a one-time confirmation for each opening. This
-does not change add-on source eligibility. Certificate validation stays on.
+playlist and guide imports and refuses HTTPS downgrades. A channel at a plain
+HTTP address plays without a prompt. Certificate validation stays on.
 
 Imports are URL-based. The app accepts UTF-8 playlists up to 16 MiB and
 30,000 channels and guides up to 96 MiB expanded and 100,000 matching

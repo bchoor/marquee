@@ -40,15 +40,20 @@ import SwiftUI
         } catch { issue = "Couldn’t save changes. Your previous list is unchanged." }
         return false
     }
-    /// A channel, ready to play
-    nonisolated static func item(_ channel:TVChannel) -> PlayItem {
-        PlayItem(movie:Movie(id:channel.id.uuidString,type:"tv",name:channel.name),streams:[Stream(url:channel.url,label:channel.name)],live:true)
+    /// A channel, ready to play: every copy goes to the player, best first
+    nonisolated static func item(_ channel:LiveChannel) -> PlayItem {
+        let sources = channel.copies.map { copy in
+            var source = Stream(url:copy.channel.url,label:channel.name)
+            source.lines = copy.lines > 0 ? copy.lines : nil
+            return source
+        }
+        return PlayItem(movie:Movie(id:channel.id.uuidString,type:"tv",name:channel.name),streams:sources,live:true)
     }
     /// A channel and the others in its group, with what is on
     nonisolated static func around(_ id:String,_ feeds:[TVFeed],_ sources:[Source]) async -> (mine:LiveRow?,others:[LiveRow]) {
         let all = await page(feeds,sources,LiveQuery()).rows
         guard let mine = all.first(where:{ $0.id.uuidString == id }) else { return (nil,[]) }
-        return (mine,all.filter { $0.channel.group == mine.channel.group && $0.id != mine.id })
+        return (mine,all.filter { $0.channel.groups.contains(mine.channel.group) && $0.id != mine.id })
     }
     nonisolated static func page(_ feeds:[TVFeed],_ sources:[Source],_ query:LiveQuery) async -> LivePage {
         await LivePage.make(feeds,manual:sources.enumerated().compactMap { index,source in
@@ -194,21 +199,19 @@ struct LiveGuide:View {
     private var account:Account { get { store.account } nonmutating set { store.account = newValue } }
     @State private var page = LivePage()
     @State private var query = LiveQuery()
-    @State private var warning:TVChannel?
     private struct Request:Equatable {
         let query:LiveQuery
         let revision:Int
         let direct:[Source]
     }
-    private func open(_ channel:TVChannel) {
+    private func open(_ channel:LiveChannel) {
         store.playing = LiveModel.item(channel)
     }
     private func row(_ item:LiveRow) -> some View {
         let channel = item.channel
         return HStack(spacing:12) {
             Button {
-                if channel.url.scheme?.lowercased() == "http" { warning = channel }
-                else { open(channel) }
+                open(channel)
             } label: {
                 HStack(spacing:12) {
                     Image(systemName:"play.circle.fill").font(.title).foregroundStyle(Look.accent)
@@ -222,16 +225,16 @@ struct LiveGuide:View {
                         if let next = item.next {
                             HStack { Text(next.start,style:.time); Text(next.title).lineLimit(1) }.font(.caption)
                         }
-                        Text(channel.manualIndex == nil ? item.feed + " · " + channel.group : "Direct")
+                        Text(channel.manualIndex == nil ? item.feed + " · " + channel.group + (channel.copies.count > 1 ? " · \(channel.copies.count) sources" : "") : "Direct")
                             .font(.caption).foregroundStyle(Look.muted)
                     }
                     Spacer(minLength:0)
                 }.frame(minHeight:48).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityIdentifier("live-play-"+channel.name)
             Button {
-                if let i = channel.manualIndex, account.channels.indices.contains(i), M3U.address(account.channels[i].url) == channel.url {
+                if let i = channel.manualIndex, account.channels.indices.contains(i), M3U.address(account.channels[i].url) == channel.copies[0].channel.url {
                     account.channels[i].liveFavorite = !channel.favorite
-                } else if channel.manualIndex == nil { Task { await model.change(.favorite(channel.id)) } }
+                } else if channel.manualIndex == nil { Task { await model.change(.favorite(Set(channel.copies.map(\.channel.id)),!channel.favorite)) } }
             } label: {
                 Image(systemName:channel.favorite ? "star.fill" : "star").frame(width:44,height:44)
             }.buttonStyle(.borderless).disabled(model.busy)
@@ -281,10 +284,6 @@ struct LiveGuide:View {
                     do { try await Task.sleep(for:.seconds(60)) } catch { return }
                 }
             }
-            .alert("Unencrypted channel",isPresented:Binding(get:{ warning != nil },set:{ if !$0 { warning = nil } }),presenting:warning) { channel in
-                Button("Play once") { open(channel) }
-                Button("Cancel",role:.cancel) {}
-            } message: { _ in Text("This HTTP stream can be observed or modified on the network. Only continue if you trust it.") }
         }
     }
 }

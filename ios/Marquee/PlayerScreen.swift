@@ -11,7 +11,7 @@ struct PlayerScreen:View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @StateObject private var engine = PlaybackSession()
     enum Panel:String,Identifiable {
-        case tracks = "Audio and subtitles", episodes = "Episodes", stats = "Stats", speed = "Speed"
+        case tracks = "Audio and subtitles", episodes = "Episodes", sources = "Sources", stats = "Stats", speed = "Speed"
         var id:String { rawValue }
     }
     /// One opening of one source. A new value starts the engine again.
@@ -35,11 +35,42 @@ struct PlayerScreen:View {
     @State private var peek = Peek()
     @State private var floating = Floating()
     @State private var hideAfter = Date.distantFuture
+    @State private var checks = LiveChecks()
+    /// A better source than the one playing, offered once for each source tried
+    @State private var offer:LiveOffer?
+    /// Live TV: whether the viewer chose the source, whether it already moved to a better one, and what failed to play
+    @State private var chosen = false
+    @State private var moved = false
+    @State private var dead = Set<Int>()
 
     init(first:PlayItem) {
         self.first = first
         _item = State(initialValue:first)
-        _attempt = State(initialValue:Try(video:first.video))
+        _attempt = State(initialValue:Try(video:first.video,index:Self.start(first)))
+    }
+    /// A live channel starts on the best source the checks already know
+    private static func start(_ item:PlayItem) -> Int {
+        guard item.live else { return 0 }
+        let known = LiveChecks()
+        let ranks = item.streams.indices.map { rank(item.streams[$0],known.result(item.streams[$0].url),$0) }
+        return item.streams.indices.max { ranks[$0] < ranks[$1] } ?? 0
+    }
+    /// Best first: one that answers, in your language, fast enough, then the biggest picture. Equals keep the list's order.
+    private static func rank(_ source:Stream,_ found:LiveProbe.Result?,_ index:Int,playing:(lines:Int,spoken:String?)? = nil) -> (Int,Int,Int,Int,Int) {
+        let spoken = playing?.spoken ?? found?.language
+        let lines = playing?.lines ?? found.map(\.lines).flatMap { $0 > 0 ? $0 : nil } ?? source.lines ?? 0
+        return (found?.failed == true ? 0 : 1, spoken == nil || spoken == Tongue.audio ? 1 : 0,
+                playing != nil || (found?.speed ?? 1.5) >= 1.5 ? 1 : 0, lines, -index)
+    }
+    /// The live sources in the order they are listed and tried
+    private var order:[Int] {
+        let ranks = item.streams.indices.map { i in
+            var one = Self.rank(item.streams[i],checks.result(item.streams[i].url),i,
+                                playing:i == attempt.index && engine.ready ? (pictureLines,spoken) : nil)
+            if dead.contains(i) { one.0 = 0 }
+            return one
+        }
+        return item.streams.indices.sorted { ranks[$0] > ranks[$1] }
     }
     private var stream:Stream? { item.streams.indices.contains(attempt.index) ? item.streams[attempt.index] : nil }
     private var next:Episode? { store.after(item.movie,item.episode) }
@@ -54,7 +85,7 @@ struct PlayerScreen:View {
             VStack(spacing:0) {
                 stage.frame(maxWidth:.infinity).frame(height:filled ? nil : min(box.size.width*9/16,box.size.height*0.6)).zIndex(1)
                 if !filled, item.live {
-                    LiveBeneath(item:item,index:attempt.index) { i in engine.reset(); attempt = Try(video:item.video,index:i,settled:true) } tune: { other in floating.close(); engine.reset(); item = other; attempt = Try(video:other.video) }.equatable()
+                    beneath(order)
                 } else if !filled {
                     Beneath(item:item,stream:stream,open:open) { change(to:$0) } leave: { movie in store.page = .home; store.asked = movie; dismiss() }.equatable()
                 }
@@ -63,7 +94,10 @@ struct PlayerScreen:View {
         .background { (filled ? Color.black : Look.page).ignoresSafeArea() }
         .background(alignment:.top) { Color.black.ignoresSafeArea() }
         .foregroundStyle(Look.text).tint(Look.accent).preferredColorScheme(.dark).statusBarHidden(filled && (!showing || height == .compact)).persistentSystemOverlays(showing || !filled ? .automatic : .hidden)
+        .overlay(alignment:.bottom) { if let offer, floating.step != .on, panel == nil { offerCard(offer) } }
         .sheet(item:$panel) { sheet($0) }
+        .task(id:attempt) { await check() }
+        .task(id:offer) { guard offer != nil else { return }; do { try await Task.sleep(for:.seconds(10)); offer = nil } catch {} }
         .task(id:attempt) { await begin() }
         .task { await watch() }
         .onChange(of:engine.ready) {
@@ -83,7 +117,7 @@ struct PlayerScreen:View {
         }
         .onChange(of:floating.step) { if phase == .background && floating.step == .off { Transfers.shared.leave() } }
         .onChange(of:engine.position) { floating.follow() }
-        .onChange(of:engine.failure) { floating.close(); tryNext() }
+        .onChange(of:engine.failure) { floating.close(); item.live ? nextChannelSource() : tryNext() }
         .task(id:feedbackID) { do { try await Task.sleep(for:.milliseconds(800)); feedback = "" } catch {} }
         .task(id:notice) { guard !notice.isEmpty else { return }; do { try await Task.sleep(for:.seconds(6)); notice = "" } catch {} }
         .onAppear { Turning.follow() }
@@ -100,6 +134,12 @@ struct PlayerScreen:View {
             try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
             if !item.live { Task { await store.loadResumes(); await store.refresh() } }
         }
+    }
+
+    private func beneath(_ order:[Int]) -> some View {
+        LiveBeneath(item:item,index:order.firstIndex(of:attempt.index) ?? 0,sources:faces(order),pick:{ choose(order[$0]) }) { other in
+            floating.close(); engine.reset(); chosen = false; moved = false; dead = []; item = other; attempt = Try(video:other.video,index:Self.start(other))
+        }.equatable()
     }
 
     private var stage:some View {
@@ -155,7 +195,7 @@ struct PlayerScreen:View {
         let spot = store.spot(item.movie,item.video)
         engine.title = item.movie.id
         if stream.filling { ahead.follow(Transfers.shared.part(named:stream.url.lastPathComponent)) }
-        await engine.start(stream,at:attempt.start ?? (spot?.position ?? 0)/1000,paused:stream.filling) { accept($0,stream) }
+        await engine.start(stream,at:attempt.start ?? (spot?.position ?? 0)/1000,paused:stream.filling,live:item.live) { accept($0,stream) }
     }
     /// The file's own tracks decide. One without the wanted language gives way to the next that may have it.
     private func accept(_ tracks:[Track],_ stream:Stream) -> Bool {
@@ -185,6 +225,129 @@ struct PlayerScreen:View {
         guard engine.failure != nil, engine.duration == 0, !attempt.settled else { return }
         if attempt.index+1 < min(4,item.streams.count) { move(attempt.index+1) }
         else if let spare { move(spare.index,settled:true) }
+    }
+    // MARK: Live sources
+    private func tune(_ index:Int) {
+        guard item.streams.indices.contains(index) else { return }
+        offer = nil
+        panel = nil
+        floating.close()
+        engine.reset()
+        attempt = Try(video:item.video,index:index,again:attempt.again+1)
+    }
+    private func choose(_ index:Int) {
+        chosen = true
+        dead = []
+        tune(index)
+    }
+    /// A live source that fails, at the start or later, gives way to the next one
+    private func nextChannelSource() {
+        guard engine.failure != nil, item.streams.count > 1 else { return }
+        dead.insert(attempt.index)
+        let order = self.order
+        guard let next = order.first(where:{ !dead.contains($0) }) else { return }
+        notice = "Trying another source"
+        tune(next)
+    }
+    /// The other sources are checked one at a time while this one plays well, or at once while the list is open.
+    /// On cellular only the open list checks, for the data it takes.
+    private func check() async {
+        offer = nil
+        guard item.live, item.streams.count > 1 else { return }
+        var smooth = 0, offered = false
+        var running:Task<Void,Never>?
+        defer { running?.cancel() }
+        while !Task.isCancelled {
+            do { try await Task.sleep(for:.seconds(1)) } catch { return }
+            let well = engine.ready && engine.playing && !engine.buffering
+            smooth = well ? smooth+1 : 0
+            if engine.buffering { running?.cancel() }
+            let asked = panel == .sources
+            // Until it has settled on a source, the checks start soon
+            let settling = !chosen && !moved
+            guard asked || smooth >= (settling ? 5 : 20) && !store.cellular else { continue }
+            if checks.busy != nil { continue }
+            if let next = item.streams.indices.first(where:{ $0 != attempt.index && checks.due(item.streams[$0].url) }) {
+                let url = item.streams[next].url
+                checks.busy = url
+                running = Task { await checks.run(url) }
+            } else if !asked && panel == nil && floating.step != .on {
+                // A viewer who chose is only asked; otherwise it moves there by itself, once
+                if settling, let best = better() {
+                    moved = true
+                    notice = "Moved to a better source"
+                    tune(best.index)
+                } else if !offered {
+                    offered = true
+                    offer = better()
+                }
+            }
+        }
+    }
+    private var spoken:String? {
+        let code = engine.tracks.first { $0.type == "audio" && $0.id == engine.metrics["aid"] }?.language
+        return code == "und" ? nil : code
+    }
+    private var pictureLines:Int { Int(engine.metrics["height"] ?? "") ?? stream?.lines ?? 0 }
+    private func better() -> LiveOffer? {
+        let others = item.streams.indices.filter { $0 != attempt.index }
+            .compactMap { i in checks.result(item.streams[i].url).map { (i,$0) } }
+        return LiveOffer.pick(others,lines:pictureLines,spoken:spoken,want:Tongue.audio)
+    }
+    private func sourceLine(_ index:Int) -> String {
+        let source = item.streams[index]
+        if index == attempt.index && engine.ready {
+            return LiveProbe.line(lines:pictureLines,language:spoken,speed:nil)
+        }
+        guard let found = checks.result(source.url) else {
+            let listed = LiveProbe.line(lines:source.lines ?? 0,language:nil,speed:nil)
+            let state = checks.busy == source.url ? "Checking…" : checks.refused(source.url) ? "Not checked" : ""
+            return [listed,state].filter { !$0.isEmpty }.joined(separator:" · ")
+        }
+        if found.failed { return "No answer" }
+        return LiveProbe.line(lines:found.lines > 0 ? found.lines : source.lines ?? 0,language:found.language,speed:found.speed)
+    }
+    /// The one "Next source" goes to: the next in the live list's order, or simply the next
+    private var following:Int? {
+        guard item.live else { return attempt.index+1 < item.streams.count ? attempt.index+1 : nil }
+        let all = order
+        return all.firstIndex(of:attempt.index).flatMap { $0+1 < all.count ? all[$0+1] : nil }
+    }
+    private func faces(_ order:[Int]) -> [SourceFace] { order.enumerated().map { face($1,at:$0) } }
+    private func face(_ index:Int,at place:Int) -> SourceFace {
+        let on = index == attempt.index, line = sourceLine(index)
+        return SourceFace(title:["Source \(place+1)",line].filter { !$0.isEmpty }.joined(separator:" · "),
+                          note:on ? "Playing now" : place == 0 ? "Best picture" : "Backup",on:on)
+    }
+    private func sourceRows(_ order:[Int]) -> some View {
+        ForEach(Array(order.enumerated()),id:\.element) { sourceRow($1,at:$0) }
+    }
+    private func sourceRow(_ index:Int,at place:Int) -> some View {
+        let face = face(index,at:place), on = face.on
+        return Button { if on { panel = nil } else { choose(index) } } label: {
+            HStack {
+                VStack(alignment:.leading,spacing:3) {
+                    Text(face.title).font(.subheadline.weight(.semibold))
+                    Text(face.note).font(.footnote).foregroundStyle(Look.muted)
+                }
+                Spacer()
+                if on { Image(systemName:"checkmark").foregroundStyle(Look.accent) }
+            }
+        }
+        .foregroundStyle(Look.text).accessibilityIdentifier("source-\(place+1)")
+        .swipeActions { if !on { Button("Check again") { checks.forget(item.streams[index].url) }.tint(Look.accent) } }
+    }
+    private func offerCard(_ offer:LiveOffer) -> some View {
+        VStack(spacing:10) {
+            VStack(spacing:3) {
+                Text("Better source found").font(.headline)
+                Text("Source \((order.firstIndex(of:offer.index) ?? offer.index)+1) · \(offer.line)").font(.subheadline).foregroundStyle(Look.peach)
+            }
+            HStack(spacing:10) {
+                Button("Switch") { choose(offer.index) }.buttonStyle(PlayStyle(wide:false)).accessibilityIdentifier("offer-switch")
+                Button("Stay") { self.offer = nil }.buttonStyle(QuietStyle())
+            }
+        }.padding(16).background(Look.surface.opacity(0.95),in:RoundedRectangle(cornerRadius:16)).padding(.bottom,90)
     }
     /// Another source picked by hand goes on from the same moment
     private func change(to streams:[Stream]) {
@@ -266,8 +429,8 @@ struct PlayerScreen:View {
             Notice(icon:"exclamationmark.triangle",title:title,text:text)
             HStack(spacing:10) {
                 if !nothing { Button("Try again",action:again).buttonStyle(PlayStyle(wide:false)) }
-                if attempt.index+1 < item.streams.count {
-                    Button("Next source") { engine.reset(); attempt = Try(video:item.video,index:attempt.index+1) }.buttonStyle(QuietStyle())
+                if let next = following {
+                    Button("Next source") { engine.reset(); attempt = Try(video:item.video,index:next) }.buttonStyle(QuietStyle())
                 }
             }
         }
@@ -287,6 +450,7 @@ struct PlayerScreen:View {
                     if let episode = item.episode { Text(episode.code + " · " + episode.title).font(.subheadline).foregroundStyle(Look.muted).lineLimit(1) }
                 }.allowsHitTesting(false) }
                 Spacer(minLength:0)
+                if item.live && item.streams.count > 1 && floating.step != .on { round("Sources","square.stack") { panel = .sources }.accessibilityIdentifier("sources") }
                 if engine.ready, floating.step != .on {
                     if Floating.possible { round("Picture in Picture","pip.enter") { float() }.accessibilityIdentifier("float") }
                     if filled { round(fillName,fillIcon) { fill.toggle() } }
@@ -380,6 +544,8 @@ struct PlayerScreen:View {
                             }
                         }.listRowBackground(episode.id == item.episode?.id ? Look.raised : Look.surface)
                     }
+                case .sources:
+                    sourceRows(order)
                 case .stats:
                     ForEach(Self.fields,id:\.0) { key,name in LabeledContent(name,value:engine.metrics[key] ?? "Unknown") }
                     LabeledContent("Stalls",value:String(engine.stalls))

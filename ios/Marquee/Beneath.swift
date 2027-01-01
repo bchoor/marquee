@@ -102,10 +102,14 @@ struct Beneath:View {
     }
 }
 
+/// One source of a live channel, as its row reads
+struct SourceFace:Equatable { let title:String; let note:String; let on:Bool }
+
 /// Under a live channel: what is on, its sources, then the other channels of its group
 struct LiveBeneath:View {
     let item:PlayItem
     let index:Int
+    let sources:[SourceFace]
     let pick:(Int) -> Void
     let tune:(PlayItem) -> Void
     @Environment(Store.self) private var store
@@ -128,15 +132,17 @@ struct LiveBeneath:View {
                 if item.streams.count > 1 {
                     VStack(alignment:.leading,spacing:8) {
                         Text("Sources").font(.title3.bold())
-                        ForEach(Array(item.streams.enumerated()),id:\.offset) { i,one in
-                            Button { if i != index { pick(i) } } label: {
+                        ForEach(Array(sources.enumerated()),id:\.offset) { i,one in
+                            Button { if !one.on { pick(i) } } label: {
                                 HStack(spacing:12) {
-                                    Image(systemName:i == index ? "play.circle.fill" : "play.circle").font(.title2).foregroundStyle(i == index ? Look.accent : Look.muted)
-                                    Text(one.label).font(.subheadline.weight(.semibold))
+                                    Image(systemName:one.on ? "play.circle.fill" : "play.circle").font(.title2).foregroundStyle(one.on ? Look.accent : Look.muted)
+                                    VStack(alignment:.leading,spacing:3) {
+                                        Text(one.title).font(.subheadline.weight(.semibold))
+                                        Text(one.note).font(.footnote).foregroundStyle(one.on ? Look.peach : Look.muted)
+                                    }
                                     Spacer(minLength:0)
-                                    if i == index { Text("Playing").font(.footnote).foregroundStyle(Look.peach) }
-                                }.padding(.horizontal,14).frame(minHeight:50).background(i == index ? Look.raised : Look.surface,in:RoundedRectangle(cornerRadius:Look.corner)).contentShape(Rectangle())
-                            }.buttonStyle(RowPress())
+                                }.padding(.horizontal,14).padding(.vertical,6).frame(minHeight:50).background(one.on ? Look.raised : Look.surface,in:RoundedRectangle(cornerRadius:Look.corner)).contentShape(Rectangle())
+                            }.buttonStyle(RowPress()).accessibilityIdentifier("source-\(i+1)")
                         }
                     }
                 }
@@ -175,5 +181,5 @@ extension Beneath:@MainActor Equatable {
     static func == (a:Self,b:Self) -> Bool { a.item.video == b.item.video && a.stream?.id == b.stream?.id }
 }
 extension LiveBeneath:@MainActor Equatable {
-    static func == (a:Self,b:Self) -> Bool { a.item.video == b.item.video && a.index == b.index && a.item.streams.count == b.item.streams.count }
+    static func == (a:Self,b:Self) -> Bool { a.item.video == b.item.video && a.index == b.index && a.sources == b.sources }
 }

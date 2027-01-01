@@ -26,9 +26,63 @@ struct TVChannel:Codable,Identifiable {
     let group:String
     var tvgID = ""
     var tvgName = ""
+    /// The list's own tag (x-same-channel) for rows that are one channel under several ids or groups
+    var sameChannel:String?
     var logo:URL?
     var favorite = false
     var manualIndex:Int?
+}
+
+/// One channel, however many times a list carries it, with each address as a source, best picture first. The TV's
+/// rule: one group's copies with the same tvg-id (else the same name) are one channel. Rows the list tags as the same
+/// channel are one too, whatever their group. Copies marked [DOWN] are left out.
+struct LiveChannel:Identifiable {
+    struct Copy { let channel:TVChannel; let lines:Int }
+    let id:UUID
+    let name:String
+    let group:String
+    /// Every group that lists the channel, the first one first
+    private(set) var groups:[String]
+    var copies:[Copy]
+    var favorite:Bool { copies.contains { $0.channel.favorite } }
+    var manualIndex:Int? { copies[0].channel.manualIndex }
+    var logo:URL? { copies.lazy.compactMap { $0.channel.logo }.first }
+    init(_ channel:TVChannel,name:String,lines:Int = 0) {
+        id = channel.id
+        self.name = name
+        group = channel.group
+        groups = [channel.group]
+        copies = [Copy(channel:channel,lines:lines)]
+    }
+
+    private static let size = try! NSRegularExpression(pattern:#"\[(\d{3,4})p\]"#)
+    static func name(_ title:String) -> String {
+        let clean = title.replacingOccurrences(of:#"\[[^\]]*\]"#,with:"",options:.regularExpression).trimmingCharacters(in:.whitespaces)
+        return clean.isEmpty ? title : clean
+    }
+    static func lines(_ title:String) -> Int {
+        let ns = title as NSString
+        guard let found = size.firstMatch(in:title,range:NSRange(location:0,length:ns.length)) else { return 0 }
+        return Int(ns.substring(with:found.range(at:1))) ?? 0
+    }
+    static func merge(_ channels:[TVChannel]) -> [LiveChannel] {
+        var out = [LiveChannel](), at = [String:Int]()
+        for c in channels where !c.name.contains("[DOWN]") {
+            let name = name(c.name)
+            let key = c.sameChannel.map { "same|" + $0 } ?? c.group + "|" + (c.tvgID.isEmpty ? name.lowercased() : c.tvgID)
+            guard let i = at[key] else {
+                at[key] = out.count
+                out.append(LiveChannel(c,name:name,lines:lines(c.name)))
+                continue
+            }
+            if !out[i].groups.contains(c.group) { out[i].groups.append(c.group) }
+            let copy = Copy(channel:c,lines:lines(c.name))
+            // After every copy at least as sharp, so equals keep the list's order
+            let spot = out[i].copies.firstIndex { $0.lines < copy.lines } ?? out[i].copies.endIndex
+            out[i].copies.insert(copy,at:spot)
+        }
+        return out
+    }
 }
 
 struct TVShow:Codable {
@@ -64,7 +118,7 @@ enum M3U {
         guard clean.range(of:#"(?i)://|bearer\s|(?:token|key|password|signature|auth)\s*="#,options:.regularExpression) == nil else { return "" }
         return String(clean.prefix(256))
     }
-    private static let attr = try! NSRegularExpression(pattern:#"(?i)(?:^|\s)(tvg-id|tvg-name|tvg-logo|group-title)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+))"#)
+    private static let attr = try! NSRegularExpression(pattern:#"(?i)(?:^|\s)(tvg-id|tvg-name|tvg-logo|group-title|x-same-channel)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+))"#)
     private static func info(_ line:String) -> [String:String] {
         var quoted = false
         var fields = [String:String]()
@@ -111,6 +165,7 @@ enum M3U {
             let title = [fields["title"] ?? "",alternate].first { !$0.isEmpty } ?? "Channel \(rows.count+1)"
             let group = label(fields["group-title"] ?? "")
             var row = TVChannel(name:title,url:url,group:group.isEmpty ? "Other" : group,tvgID:tvg,tvgName:alternate,
+                                sameChannel:fields["x-same-channel"].flatMap { $0.isEmpty ? nil : $0 },
                                 logo:fields["tvg-logo"].flatMap { address($0,base:base) })
             let match = old[url]?.first ?? (!tvg.isEmpty && ids[tvg]?.count == 1 ? ids[tvg]?.first : nil)
             if let match, assigned.insert(match.id).inserted { row.id = match.id; row.favorite = match.favorite }
@@ -273,7 +328,7 @@ struct LiveQuery:Equatable {
     var favorites = false
 }
 struct LiveRow:Identifiable {
-    let channel:TVChannel
+    let channel:LiveChannel
     let feed:String
     let current:TVShow?
     let next:TVShow?
@@ -286,19 +341,20 @@ struct LivePage {
         var result = LivePage()
         var groups = Set<String>()
         let text = query.search.trimmingCharacters(in:.whitespacesAndNewlines)
-        func append(_ c:TVChannel,_ name:String,_ shows:[TVShow]) {
-            groups.insert(c.group)
-            guard (query.group.isEmpty || query.group == c.group), !query.favorites || c.favorite else { return }
+        func append(_ c:LiveChannel,_ name:String,_ shows:[TVShow]) {
+            groups.formUnion(c.groups)
+            guard (query.group.isEmpty || c.groups.contains(query.group)), !query.favorites || c.favorite else { return }
             let current = shows.first { $0.start <= now && now < $0.end }
             let next = shows.first { $0.start > now }
-            guard text.isEmpty || [c.name,c.tvgName,c.group,name,current?.title ?? "",next?.title ?? ""].contains(where:{ $0.localizedCaseInsensitiveContains(text) }) else { return }
+            let words = c.copies.flatMap { [$0.channel.name,$0.channel.tvgName] }
+            guard text.isEmpty || (words + c.groups + [name,current?.title ?? "",next?.title ?? ""]).contains(where:{ $0.localizedCaseInsensitiveContains(text) }) else { return }
             result.rows.append(LiveRow(channel:c,feed:name,current:current,next:next))
         }
-        for c in manual { append(c,"Direct",[]) }
+        for c in manual { append(LiveChannel(c,name:c.name),"Direct",[]) }
         for feed in feeds {
-            for c in feed.channels {
+            for c in LiveChannel.merge(feed.channels) {
                 if Task.isCancelled { return LivePage() }
-                append(c,feed.name,feed.shows[c.tvgID] ?? [])
+                append(c,feed.name,c.copies.lazy.compactMap { feed.shows[$0.channel.tvgID] }.first ?? [])
             }
         }
         result.groups = groups.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -340,7 +396,7 @@ actor LiveFiles {
         try JSONEncoder().encode(feeds).write(to:file(id),options:options)
     }
     enum Change {
-        case save(TVFeed), delete(UUID), favorite(UUID)
+        case save(TVFeed), delete(UUID), favorite(Set<UUID>,Bool)
     }
     func apply(_ change:Change,to existing:[TVFeed],profile:UUID,
                get:(URL,Bool) async throws -> (Data,URL) = LiveTransport.get) async throws -> [TVFeed] {
@@ -368,12 +424,9 @@ actor LiveFiles {
             if let i = feeds.firstIndex(where:{ $0.id == feed.id }) { feeds[i] = feed }
             else { feeds.append(feed) }
         case .delete(let id): feeds.removeAll { $0.id == id }
-        case .favorite(let id):
+        case .favorite(let ids,let on):
             for i in feeds.indices {
-                if let j = feeds[i].channels.firstIndex(where:{ $0.id == id }) {
-                    feeds[i].channels[j].favorite.toggle()
-                    break
-                }
+                for j in feeds[i].channels.indices where ids.contains(feeds[i].channels[j].id) { feeds[i].channels[j].favorite = on }
             }
         }
         try write(feeds,profile)
