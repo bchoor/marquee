@@ -136,4 +136,4 @@ Press left or right and a picture shows where you will land. Press OK to jump th
 
 ![Scrub pictures over Sintel: moving along the timeline](docs/screens/scrub.gif)
 
-Recorded on an Android TV emulator with version 0.3.50. The playback clip is Sintel, © Blender Foundation, CC BY 3.0. Posters and photos come from TMDB; sports listings come from add-ons. Source names are blurred or are demo sources. Built with [Claude Code](https://claude.com/claude-code).
+Recorded on an Android TV emulator with a development build made after version 0.3.56, which already has the gold look. The playback clip is Sintel, © Blender Foundation, CC BY 3.0. Posters and photos come from TMDB. The sources and sports listings are demo data. Built with [Claude Code](https://claude.com/claude-code).
