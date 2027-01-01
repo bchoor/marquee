@@ -86,6 +86,12 @@ There is also a native app for iOS 26 and iPadOS 26, in [ios/](ios/). No ready-m
 
 It signs in with your Stremio or Nuvio account, picks sources that suit the device, downloads titles to watch offline within a storage limit, and plays Live TV from M3U playlists.
 
+![Marquee on iPhone: Home, a film, a show and Discover](docs/screens/ios-iphone.png)
+
+![Marquee on iPad: a film with its sources beside it](docs/screens/ios-ipad.png)
+
+Taken on the iPhone and iPad simulators, on a sample account with Blender's open movies (art © Blender Foundation, CC BY 4.0, cropped, with titles added). The sources are demo data.
+
 1. On a Mac with Xcode 26 or later, add your Apple Account in Xcode's settings.
 2. Open `ios/Marquee.xcodeproj`, pick your team under Signing & Capabilities, and change the bundle identifier if Xcode asks.
 3. Connect your iPhone or iPad, turn on Developer Mode if asked, and press Run.
