@@ -75,7 +75,7 @@ struct Tabs:View {
     var body:some View {
         @Bindable var store = store
         TabView(selection:$store.page) {
-            Tab("Home",systemImage:"house",value:Store.Page.home) { Pages { HomeScreen(settings:$settings) } }
+            Tab("Home",systemImage:"house",value:Store.Page.home) { Pages { HomeScreen(settings:$settings) }.background { SidebarInk() } }
             Tab("Discover",systemImage:"safari",value:Store.Page.discover) { Pages { DiscoverScreen() } }
             Tab("Live TV",systemImage:"tv",value:Store.Page.live) { LiveGuide() }
             if wide {
