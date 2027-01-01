@@ -232,7 +232,7 @@ struct Stream: Identifiable {
     var seconds: Double?
     /// Megabits a second: declared, or worked out from the size and the length
     func mbps(_ minutes: Int?) -> Double? {
-        if let byteCount, let time = seconds ?? minutes.map({ Double($0)*60 }), time > 60 { return Double(byteCount)*8/time/1e6 }
+        if let byteCount, let time = heard?.length ?? seconds ?? minutes.map({ Double($0)*60 }), time > 60 { return Double(byteCount)*8/time/1e6 }
         return declaredRate
     }
     var declaredRate: Double?

@@ -67,7 +67,10 @@ enum Tongue {
 struct Heard:Codable,Equatable,Sendable {
     var audio = [String]()
     var captions = [String]()
-    init(_ tracks:[Track]) {
+    /// Seconds
+    var length:Double?
+    init(_ tracks:[Track],_ length:Double? = nil) {
+        self.length = length
         audio = tracks.filter { $0.type == "audio" && $0.role == "main" }.map(\.language)
         captions = tracks.filter { $0.type == "sub" && !$0.forced }.map(\.language)
     }
@@ -96,9 +99,9 @@ extension Stream {
 @MainActor enum Ears {
     private static let key = "heard"
     private(set) static var all:[String:Heard] = UserDefaults.standard.data(forKey:key).flatMap { try? JSONDecoder().decode([String:Heard].self,from:$0) } ?? [:]
-    static func keep(_ tracks:[Track],of stream:Stream) {
-        let one = Heard(tracks)
-        guard !one.audio.isEmpty, all[stream.print] != one else { return }
+    static func keep(_ tracks:[Track],_ length:Double? = nil,of stream:Stream) {
+        let one = Heard(tracks,length ?? all[stream.print]?.length)
+        guard !one.audio.isEmpty || one.length != nil, all[stream.print] != one else { return }
         if all.count >= 400 { all = [:] }
         all[stream.print] = one
         let now = all
@@ -109,13 +112,13 @@ extension Stream {
     }
 }
 
-/// Opens only the start of a file to read its track list. Nothing is played or decoded.
+/// Opens only the start of a file to read its track list and its length. Nothing is played or decoded.
 enum Probe {
     private static let queue = DispatchQueue(label:"player.probe",qos:.userInitiated)
-    static func tracks(_ stream:Stream) async -> [Track]? {
+    static func look(_ stream:Stream) async -> (tracks:[Track],length:Double?)? {
         await withCheckedContinuation { done in queue.async { done.resume(returning:open(stream)) } }
     }
-    private static func open(_ stream:Stream) -> [Track]? {
+    private static func open(_ stream:Stream) -> (tracks:[Track],length:Double?)? {
         guard let shared = try? PlaybackSession.reading(stream), let mpv = mpv_create() else { return nil }
         defer { mpv_terminate_destroy(mpv) }
         let own = [("vo","null"),("ao","null"),("hwdec","no"),("aid","no"),("sid","no"),("pause","yes"),("demuxer-readahead-secs","0"),("demuxer-max-bytes","4MiB")]
@@ -129,11 +132,12 @@ enum Probe {
         while Date() < end, let event = mpv_wait_event(mpv,0.2)?.pointee.event_id {
             if event == MPV_EVENT_END_FILE || event == MPV_EVENT_SHUTDOWN { return nil }
             guard event == MPV_EVENT_FILE_LOADED else { continue }
-            return Track.list { key in
+            let read = { (key:String) -> String? in
                 guard let text = mpv_get_property_string(mpv,key) else { return nil }
                 defer { mpv_free(text) }
                 return String(cString:text)
             }
+            return (Track.list(read),read("duration").flatMap(Double.init).flatMap { $0 > 60 ? $0 : nil })
         }
         return nil
     }

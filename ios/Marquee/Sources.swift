@@ -81,7 +81,7 @@ struct SourceList:View {
         LazyVStack(spacing:8) {
             ForEach(streams) { one in
                 Button { play([one] + ranked.best.filter { $0.id != one.id }) } label: {
-                    SourceCard(stream:one,minutes:movie.minutes,best:ranked.sure && one.id == ranked.best.first?.id,note:note?(one),on:chosen == one.id)
+                    SourceCard(stream:one,minutes:finder.length(movie.minutes),best:ranked.sure && one.id == ranked.best.first?.id,note:note?(one),on:chosen == one.id)
                 }.buttonStyle(RowPress())
             }
         }
@@ -191,12 +191,13 @@ struct KeepSheet:View {
     @State private var wifi = true
     @State private var pinned = false
     private var film:Bool { item.episode == nil }
-    private var hours:Double? { item.movie.minutes.map { Double($0)/60 } }
+    private var minutes:Int? { finder.length(item.movie.minutes) }
+    private var hours:Double? { minutes.map { Double($0)/60 } }
     private var chosen:Stream? { own ?? finder.ranked.pick }
     /// Whether the file is enough over the size to make it smaller. One of unknown length is measured once it is here.
-    private func over(_ stream:Stream) -> Bool { stream.rate(item.movie.minutes).map { $0 > goal*Shrinker.slack } ?? true }
+    private func over(_ stream:Stream) -> Bool { stream.rate(minutes).map { $0 > goal*Shrinker.slack } ?? true }
     /// A little over the size: making it again would cost more detail than it saves room
-    private func near(_ stream:Stream) -> Bool { !over(stream) && stream.rate(item.movie.minutes).map { $0 > goal } ?? true }
+    private func near(_ stream:Stream) -> Bool { !over(stream) && stream.rate(minutes).map { $0 > goal } ?? true }
     private func shrinks(_ stream:Stream) -> Bool { !whole && over(stream) }
     /// The size in this title's own terms, or an hour's worth when its length isn't known
     private func size(_ rate:Double) -> String { hours.map { gigabytes(Int64(rate*$0*1e9)) } ?? hourly(rate) }
@@ -212,7 +213,7 @@ struct KeepSheet:View {
                         Art(address:item.movie.poster,title:item.movie.name,pixels:300).frame(width:48,height:72).clipShape(RoundedRectangle(cornerRadius:8))
                         VStack(alignment:.leading,spacing:4) {
                             Text(item.movie.name).font(.headline)
-                            Text([item.episode.map { $0.code + " · " + $0.title } ?? item.movie.year,item.movie.minutes.map(spell)].compactMap { $0 }.joined(separator:" · "))
+                            Text([item.episode.map { $0.code + " · " + $0.title } ?? item.movie.year,minutes.map(spell) ?? (!ready || chosen == nil ? nil : finder.measuring ? "Checking the length…" : "Length unknown")].compactMap { $0 }.joined(separator:" · "))
                                 .font(.subheadline).foregroundStyle(Look.muted)
                         }
                     }
@@ -248,10 +249,14 @@ struct KeepSheet:View {
         }
         // Another size can mean another file
         .task(id:"\(ready) \(goal)") { if ready { await finder.aim(.keep(goal),item.movie.minutes) } }
+        // A file picked by hand may be the first to say how long the title is
+        .task(id:own?.id) { if let own { await finder.measure(own,item.movie.minutes) } }
     }
     @discardableResult private func add(_ stream:Stream) -> Bool {
         let keeper = store.downloads
-        guard keeper.add(item.movie,item.episode,stream,rate:goal,wifiOnly:wifi,whole:whole) else { return false }
+        var movie = item.movie
+        if movie.minutes == nil { movie.runtime = minutes.map { "\($0) min" } }
+        guard keeper.add(movie,item.episode,stream,rate:goal,wifiOnly:wifi,whole:whole) else { return false }
         if every { keeper.rules.set(goal,film:film) }
         if pinned { keeper.pin(item.id) }
         dismiss()
@@ -322,7 +327,7 @@ struct KeepSheet:View {
     private func looks(_ stream:Stream) -> (text:String,color:Color) {
         // A copy made here is HEVC; an older format needs more for the same picture
         let old = !["HEVC","H265","X265","AV1"].contains(stream.codec?.replacingOccurrences(of:".",with:"") ?? "")
-        let rate = shrinks(stream) ? goal : (stream.rate(item.movie.minutes) ?? goal)/(old ? 1.6 : 1)
+        let rate = shrinks(stream) ? goal : (stream.rate(minutes) ?? goal)/(old ? 1.6 : 1)
         let lines = stream.lines ?? 0
         if rate >= 0.69 && lines >= 720 { return ("Sharp on this \(Screen.here.name)",Look.go) }
         if rate >= 0.5 && lines >= 720 { return ("Good, a little soft in fast scenes",Look.warn) }

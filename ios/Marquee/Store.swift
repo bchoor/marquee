@@ -53,12 +53,31 @@ struct Resume:Identifiable {
         }
         busy = false
     }
+    /// A file is being opened to see how long it is
+    var measuring:Bool { looks > 0 }
+    private var looks = 0
+    /// Minutes: the title's own, else what one of its files turned out to run
+    func length(_ minutes:Int?) -> Int? {
+        minutes ?? rows.lazy.compactMap { Ears.all[$0.print]?.length }.first.map { Int(($0/60).rounded()) }
+    }
+    /// Opens one file when nothing else says how long it is
+    func measure(_ one:Stream,_ minutes:Int?) async {
+        guard one.byteCount != nil, one.mbps(length(minutes)) == nil, one.wait != .download else { return }
+        looks += 1
+        defer { looks -= 1 }
+        if let seen = await Probe.look(one) { Ears.keep(seen.tracks,seen.length,of:one) }
+    }
     /// Ranks for a download. What comes first is opened to see its real tracks, and gives way when it lacks the language.
     func settle(_ purpose:Purpose,_ minutes:Int?) async -> Ranked {
         var now = await rank(purpose,minutes)
         for _ in 0..<3 {
-            guard !Task.isCancelled, let top = now.pick, top.heard == nil, top.wait != .download, let tracks = await Probe.tracks(top) else { break }
-            Ears.keep(tracks,of:top)
+            guard !Task.isCancelled, let top = now.pick, top.wait != .download else { break }
+            let unmeasured = top.byteCount != nil && top.mbps(length(minutes)) == nil
+            guard top.heard == nil || unmeasured else { break }
+            let seen = await Probe.look(top)
+            // One that won't say how long it is isn't asked twice
+            guard let seen, top.heard == nil || seen.length != nil else { break }
+            Ears.keep(seen.tracks,seen.length,of:top)
             now = await rank(purpose,minutes)
         }
         return now
@@ -68,13 +87,16 @@ struct Resume:Identifiable {
         let quick = await rank(purpose,minutes)
         guard !Task.isCancelled else { return }
         ranked = quick
+        let blind = quick.pick.map { $0.byteCount != nil && $0.wait != .download && $0.mbps(length(minutes)) == nil } ?? false
+        if blind { looks += 1 }
+        defer { if blind { looks -= 1 } }
         // A dial still moving passes many sizes; only the one it stops at is worth opening files for
         guard (try? await Task.sleep(for:.milliseconds(500))) != nil else { return }
         let sure = await settle(purpose,minutes)
         if !Task.isCancelled { ranked = sure }
     }
     func rank(_ purpose:Purpose,_ minutes:Int?) async -> Ranked {
-        let all = rows, known = Ears.all, screen = Screen.here
+        let all = rows, known = Ears.all, screen = Screen.here, minutes = length(minutes)
         return await Task.detached(priority:.userInitiated) { Ranking.make(Ears.mark(all,known),purpose,screen,minutes:minutes) }.value
     }
 }

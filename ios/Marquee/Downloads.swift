@@ -250,7 +250,7 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         }
     }
     private func follow(_ id:String,_ part:PartFile) {
-        guard lock.withLock({ pump?.id != id }) else { return }
+        guard lock.withLock({ pump })?.id != id else { return }
         rest()
         cut(id)
         let pump = Pump(part) { [weak self] in self?.tell(id,part) } done: { [weak self] why in
