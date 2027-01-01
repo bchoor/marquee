@@ -38,6 +38,12 @@ struct Download:Codable,Identifiable,Equatable {
     var share:Double?
     var whole:Double { ready ? 1 : shown ?? 0 }
     var ready:Bool { state == .ready }
+    /// Whether it will be made smaller after it is here, as far as its size and length tell
+    var shrinks:Bool {
+        guard let goal else { return false }
+        guard state != .shrinking, let minutes = movie.minutes, minutes > 0, bytes > 0 else { return true }
+        return Double(bytes)/1e9/(Double(minutes)/60) > goal*Shrinker.slack
+    }
     var film:Bool { episode == nil }
     var name:String { episode.map { movie.name + " · " + $0.code } ?? movie.name }
 }
@@ -498,7 +504,7 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         }
         guard item.state == .running, item.bytes > 0, let pace = pace(item.id) else { return nil }
         let coming = Double(item.bytes-item.received)/pace
-        guard item.goal != nil else { return (coming,0) }
+        guard item.shrinks else { return (coming,0) }
         return takes(item.movie.minutes,item.quality).map { (coming,$0) }
     }
     /// Minutes until it is ready. Small swings are held back, so the number only moves when it means something.
@@ -507,7 +513,7 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
     private func move(_ id:String,save:Bool = false) {
         guard let item = item(id) else { return }
         var now = item.part
-        if item.goal != nil {
+        if item.shrinks {
             if item.state == .shrinking { let from = item.share ?? 0; now = from + (1-from)*item.part }
             else {
                 // Both parts get the room that their time asks for
@@ -538,7 +544,8 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
                 Diary.note("smaller: \(Int(now.at/60)) of \(Int(now.total/60)) min, \(Int(run.fps ?? 0)) fps, \(String(format:"%.1f",quick))x, heat \(ProcessInfo.processInfo.thermalState.rawValue), seconds reading \(Int(now.spent.reading)) decoding \(Int(now.spent.decoding)) encoding \(Int(now.spent.encoding)) sound \(Int(now.spent.sound)), app \(UIApplication.shared.applicationState == .background ? "away" : "open")")
             }
         }
-        change(id,save:false) { $0.shrunk = now.total > 0 ? min(1,now.at/now.total) : 0 }
+        // Kept now and then, so that the bar stands where it was after a restart
+        change(id,save:work?.noted == time) { $0.shrunk = now.total > 0 ? min(1,now.at/now.total) : 0 }
         move(id)
         show()
     }
@@ -805,7 +812,7 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
 }
 /// One decimal where a whole percent takes long. Never says it is all there before it is.
 func percent(_ part:Double,long:Bool) -> String { long ? String(format:"%.1f%%",min(99.9,part*100)) : "\(min(99,Int(part*100)))%" }
-func percent(_ item:Download) -> String { percent(item.whole,long:item.goal != nil && (item.movie.minutes ?? 0) > 60) }
+func percent(_ item:Download) -> String { percent(item.whole,long:item.shrinks && (item.movie.minutes ?? 0) > 60) }
 func lasts(_ minutes:Int) -> String { lasts(minutes," left") }
 func lasts(_ minutes:Int,_ end:String) -> String { "about " + (minutes < 100 ? "\(minutes) min" : "\(minutes/60) h \(minutes%60) min") + end }
 /// "310 of 770 MB"

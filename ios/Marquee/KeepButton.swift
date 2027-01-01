@@ -129,7 +129,7 @@ extension Store {
         case .shrinking:
             guard let work = keeper.work, work.id == item.id, work.total > 0 else { return (head,item.shrunk == 1 && keeper.playing == item.id ? "Smaller file ready, used after you watch" : "Downloaded, next it gets smaller",Look.peach) }
             if keeper.stuck { return ("Stuck at " + percent(item),"Nothing has moved for a minute. Try again, or keep the full file.",Look.warn) }
-            return (head,"Making it smaller · \(Int(work.at/60)) of \(Int((work.total/60).rounded())) min" + (work.fps.map { " · \(Int($0)) frames a second" } ?? ""),Look.peach)
+            return (head,"Making it smaller · \(Int(work.at/60)) of \(Int((work.total/60).rounded())) min" + (work.fps.map { " · \(Int($0)) fps" } ?? ""),Look.peach)
         case .paused: return ("Paused at " + percent(item),item.file == nil ? here : "Downloaded, not yet smaller",Look.muted)
         case .failed(let why): return ("Stopped at " + percent(item),why,Look.warn)
         case .ready: return ("On this \(Screen.here.name)",size,Look.muted)

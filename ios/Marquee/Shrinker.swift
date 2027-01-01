@@ -36,23 +36,27 @@ enum Shrinker {
     }
 
     /// Blocks until done, going on from what an earlier run left. `step` says whether to go on.
-    static func run(from source:URL,to target:URL,_ goal:Goal,_ step:(Step) -> Bool) throws {
+    static func run(from source:URL,to target:URL,_ goal:Goal,quick:Bool = true,_ step:(Step) -> Bool) throws {
         var pieces = Piece.kept(target)
         if let cut = Piece.end(target), cut > (pieces.last?.until ?? 0) + 10_000 {
             let piece = Piece(file:Piece.name(target,cut),until:cut)
             try FileManager.default.moveItem(at:target,to:piece.file)
             pieces.append(piece)
         } else { try? FileManager.default.removeItem(at:target) }
-        do { try make(from:source,to:target,goal,pieces.last,step) }
+        do { try make(from:source,to:target,goal,pieces.last,quick:quick,step) }
+        catch is Frames.Failure {
+            // The quick way lost its chip or didn't take this file. What it made is kept, and the plain way goes on.
+            return try run(from:source,to:target,goal,quick:false,step)
+        }
         catch Failure.changed {
             // The pieces were made another way, so they can't be put together with this one
             for piece in pieces { try? FileManager.default.removeItem(at:piece.file) }
             pieces = []
-            try make(from:source,to:target,goal,nil,step)
+            try make(from:source,to:target,goal,nil,quick:quick,step)
         }
         if !pieces.isEmpty { try join(pieces,target) }
     }
-    private static func make(from source:URL,to target:URL,_ goal:Goal,_ before:Piece?,_ step:(Step) -> Bool) throws {
+    private static func make(from source:URL,to target:URL,_ goal:Goal,_ before:Piece?,quick:Bool,_ step:(Step) -> Bool) throws {
         var opened:UnsafeMutablePointer<AVFormatContext>?
         try check(avformat_open_input(&opened,source.path,nil,nil))
         defer { avformat_close_input(&opened) }
@@ -75,7 +79,7 @@ enum Shrinker {
             budget -= Double(lane.rate)
             lanes[one] = lane
         }
-        let picture = try Picture(film,input,output,rate:Int64(max(500_000,budget)))
+        let picture = try Picture(film,input,output,rate:Int64(max(500_000,budget)),quick:quick)
         lanes[index] = picture
         for i in 0..<Int32(input.pointee.nb_streams) where input.pointee.streams[Int(i)]!.pointee.codecpar.pointee.codec_type == AVMEDIA_TYPE_SUBTITLE {
             lanes[i] = try Copy(input.pointee.streams[Int(i)]!,output)
@@ -290,7 +294,7 @@ enum Shrinker {
         var encoder:UnsafeMutablePointer<AVCodecContext>?
         private var frame = av_frame_alloc()
         private var out = av_packet_alloc()
-        private(set) var decoding = 0.0, encoding = 0.0
+        fileprivate(set) var decoding = 0.0, encoding = 0.0
         deinit {
             avcodec_free_context(&decoder); avcodec_free_context(&encoder)
             av_frame_free(&frame); av_packet_free(&out)
@@ -344,7 +348,8 @@ enum Shrinker {
     private final class Picture:Remake {
         private(set) var count = 0
         private var last = Int64.min
-        init(_ from:UnsafeMutablePointer<AVStream>,_ input:UnsafeMutablePointer<AVFormatContext>,_ output:UnsafeMutablePointer<AVFormatContext>,rate:Int64) throws {
+        private var chip:Frames?
+        init(_ from:UnsafeMutablePointer<AVStream>,_ input:UnsafeMutablePointer<AVFormatContext>,_ output:UnsafeMutablePointer<AVFormatContext>,rate:Int64,quick:Bool) throws {
             try super.init(from,output)
             let par = from.pointee.codecpar!, sides = UnsafeBufferPointer(start:par.pointee.coded_side_data,count:Int(par.pointee.nb_coded_side_data))
             // Dolby Vision with no ordinary picture underneath would come out in the wrong colors
@@ -352,19 +357,9 @@ enum Shrinker {
                 let conf = UnsafeRawPointer(side.data!).load(as:AVDOVIDecoderConfigurationRecord.self)
                 if conf.dv_bl_signal_compatibility_id == 0 { throw Failure.unsupported }
             }
-            let decoder = try reader()
-            var chip:UnsafeMutablePointer<AVBufferRef>?
-            try check(av_hwdevice_ctx_create(&chip,AV_HWDEVICE_TYPE_VIDEOTOOLBOX,nil,nil,0))
-            decoder.pointee.hw_device_ctx = chip
-            decoder.pointee.get_format = { _,offered in
-                var one = offered
-                while let format = one?.pointee, format != AV_PIX_FMT_NONE {
-                    if format == AV_PIX_FMT_VIDEOTOOLBOX { return format }
-                    one = one?.advanced(by:1)
-                }
-                return AV_PIX_FMT_NONE
-            }
-            try check(avcodec_open2(decoder,decoder.pointee.codec,nil))
+            let deep = av_pix_fmt_desc_get(AVPixelFormat(par.pointee.format)).map { $0.pointee.comp.0.depth > 8 } ?? false
+            chip = quick ? Frames(par.pointee,deep:deep) : nil
+            if chip == nil { try plain() }
 
             let encoder = try maker("hevc_videotoolbox")
             // With few bits to go round, fewer pixels look better than smeared ones
@@ -374,7 +369,6 @@ enum Shrinker {
             encoder.pointee.height = Int32(Double(par.pointee.height)*scale/2)*2
             encoder.pointee.sample_aspect_ratio = par.pointee.sample_aspect_ratio
             encoder.pointee.pix_fmt = AV_PIX_FMT_VIDEOTOOLBOX
-            let deep = av_pix_fmt_desc_get(AVPixelFormat(par.pointee.format)).map { $0.pointee.comp.0.depth > 8 } ?? false
             encoder.pointee.sw_pix_fmt = deep ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12
             encoder.pointee.profile = deep ? AV_PROFILE_HEVC_MAIN_10 : AV_PROFILE_HEVC_MAIN
             encoder.pointee.color_range = AVCOL_RANGE_MPEG
@@ -398,6 +392,42 @@ enum Shrinker {
                 let kept = av_packet_side_data_new(&to.pointee.codecpar.pointee.coded_side_data,&to.pointee.codecpar.pointee.nb_coded_side_data,side.type,side.size,0)
                 if let kept { memcpy(kept.pointee.data,side.data,side.size) }
             }
+        }
+        /// Through FFmpeg, one picture at a time. It takes every format the chip knows.
+        private func plain() throws {
+            let decoder = try reader()
+            var chip:UnsafeMutablePointer<AVBufferRef>?
+            try check(av_hwdevice_ctx_create(&chip,AV_HWDEVICE_TYPE_VIDEOTOOLBOX,nil,nil,0))
+            decoder.pointee.hw_device_ctx = chip
+            decoder.pointee.get_format = { _,offered in
+                var one = offered
+                while let format = one?.pointee, format != AV_PIX_FMT_NONE {
+                    if format == AV_PIX_FMT_VIDEOTOOLBOX { return format }
+                    one = one?.advanced(by:1)
+                }
+                return AV_PIX_FMT_NONE
+            }
+            try check(avcodec_open2(decoder,decoder.pointee.codec,nil))
+        }
+        override func take(_ packet:UnsafeMutablePointer<AVPacket>?) throws {
+            guard let chip else { return try super.take(packet) }
+            var start = now()
+            if let packet { try chip.take(packet.pointee) }
+            while let one = try chip.next(all:packet == nil) {
+                decoding += now()-start
+                var made = av_frame_alloc()
+                defer { av_frame_free(&made); start = now() }
+                let held = Unmanaged.passRetained(one.picture).toOpaque()
+                made!.pointee.format = AV_PIX_FMT_VIDEOTOOLBOX.rawValue
+                made!.pointee.width = from.pointee.codecpar.pointee.width
+                made!.pointee.height = from.pointee.codecpar.pointee.height
+                made!.pointee.data.3 = held.assumingMemoryBound(to:UInt8.self)
+                made!.pointee.buf.0 = av_buffer_create(made!.pointee.data.3,1,{ _,data in Unmanaged<CVPixelBuffer>.fromOpaque(data!).release() },nil,0)
+                made!.pointee.best_effort_timestamp = one.time
+                try frame(made)
+            }
+            decoding += now()-start
+            if packet == nil { try encode(nil) }
         }
         override func frame(_ frame:UnsafeMutablePointer<AVFrame>?) throws {
             guard let frame else { return }
