@@ -53,7 +53,7 @@ Marquee is written from scratch in Kotlin for the remote and is small enough to 
 
 ### Under the hood
 
-⚡&nbsp; Native Kotlin, about a 4 MB download  
+⚡&nbsp; Native Kotlin, a download under 5 MB  
 ✂️&nbsp; FFmpeg trimmed to the few codecs it needs  
 🎞️&nbsp; Scrub pictures from keyframes, playback first  
 🧵&nbsp; Network and parsing stay off the screen thread
