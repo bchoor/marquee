@@ -46,7 +46,7 @@ struct DownloadsScreen:View {
     }
     private var space:some View {
         let keeper = store.downloads, room = keeper.room, scale = Double(max(keeper.limit,room.all))
-        let parts = [(Look.accent,"Ready",room.ready),(Look.go,"On the way",room.growing),(Look.muted,"Original, deleted after",room.passing)].filter { $0.2 > 0 }
+        let parts = [(Look.go,"Ready",room.ready),(Look.accent,"In progress",room.growing),(Look.muted,"Original, deleted after",room.passing)].filter { $0.2 > 0 }
         return VStack(alignment:.leading,spacing:12) {
             HStack(alignment:.firstTextBaseline,spacing:8) {
                 Text(room.all == 0 ? "0 GB" : gigabytes(room.all)).font(.title.bold()).monospacedDigit()
