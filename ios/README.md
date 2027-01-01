@@ -31,7 +31,8 @@ Connect Stremio or Nuvio on first launch and approve the code shown on the servi
 - Changes made on another device show up when the app opens or comes back after a minute or more.
 - Trakt needs the client ID of your own Trakt app: typed in Settings, or built in with the `MARQUEE_TRAKT_ID` build setting.
 - Disconnect removes the copy on this device and leaves the account alone.
-- A profile PIN is checked when the profile is imported, not on every launch.
+- An account with several profiles asks who is watching at sign-in. The name at the top of Home, or of the sidebar on iPad, switches later. Add-ons, My List, places, marks and the Trakt sign-in belong to the profile.
+- A profile PIN is checked when the profile is opened, not on every launch.
 
 ## Screens
 
@@ -83,7 +84,9 @@ MPVKit 1.1.1 is pinned by revision. Swift Package Manager downloads libmpv, FFmp
 
 - Drag the timeline, double tap a side to skip ten seconds, or hold for double speed.
 - Audio starts in your language. Forced subtitles go with it, and full subtitles show when the audio is another language. A track picked in the player holds for that film or show.
-- On iPhone the player lies the way the phone is held. A button turns it by hand, also with the rotation lock on.
+- The video plays at the top with the title's page below: its sources, and its episodes or similar titles. Under a live channel are the others of its group.
+- On iPhone, turning the phone fills the screen and turning it back returns. The full screen button does the same by hand. On iPad the button does it.
+- A source picked under the video goes on from the same moment.
 - Dragging shows a picture of that moment. A second, silent player makes it from key frames, opened at the first drag. On cellular only a downloaded copy has pictures.
 - Picture in Picture hands the same file, still compressed, to the system's floating window (`Floating.swift`). The player keeps the sound and the clock. It takes H.264, HEVC and, where the chip decodes it, AV1. Subtitles don't show in the window.
 - AirPlay carries the sound. For the picture, use Screen Mirroring.
