@@ -42,7 +42,6 @@ actor API {
     static let shared = API()
     private let session = URLSession(configuration: .ephemeral)
     private func read<T: Decodable>(_ request: URLRequest) async throws -> T {
-        guard request.url?.scheme == "https" else { throw URLError(.badURL) }
         let (data,response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else { throw LookupFailure(status:http.statusCode) }
@@ -55,7 +54,7 @@ actor API {
 
     private func fetch<T:Decodable>(_ source:Source, _ parts:[String]) async throws -> T {
         guard var u = URLComponents(string:source.url), let scheme = u.scheme else { throw URLError(.badURL) }
-        guard scheme.lowercased() == "https" else { throw URLError(.unsupportedURL) }
+        guard ["https","http"].contains(scheme.lowercased()) else { throw URLError(.unsupportedURL) }
         guard let host = u.host, !host.isEmpty,
               u.user == nil, u.password == nil else { throw URLError(.badURL) }
         let base = u.percentEncodedPath.hasSuffix("/manifest.json") ? String(u.percentEncodedPath.dropLast(14)) : u.percentEncodedPath
@@ -149,7 +148,7 @@ actor API {
         whole?.videos?.sort { ($0.season ?? 0,$0.number ?? 0) < ($1.season ?? 0,$1.number ?? 0) }
         return whole
     }
-    struct Answer: Sendable { let index: Int; let streams: [Stream]; let note: String }
+    struct Answer: Sendable { let index: Int; let streams: [Stream]; let note: String? }
     /// Each add-on's sources as they arrive, so a slow add-on never holds back a fast one
     nonisolated func streams(_ sources:[Source],type:String,id:String) -> AsyncStream<Answer> {
         AsyncStream { out in
@@ -165,11 +164,9 @@ actor API {
         }
     }
     private func streams(_ source:Source,_ i:Int,_ type:String,_ id:String) async -> Answer {
-        let manifest:Manifest
-        do { manifest = try await self.manifest(source) }
-        catch { return Answer(index:i,streams:[],note:"Couldn’t reach this add-on. " + lookupMessage(error)) }
-        guard manifest.supports("stream",type:type,id:id) else {
-            return Answer(index:i,streams:[],note:"Has no sources for this kind of title.")
+        // As on the TV: only an add-on that says it has sources for this kind of title is asked, and only those asked have a note
+        guard let manifest = try? await self.manifest(source), manifest.supports("stream",type:type,id:id) else {
+            return Answer(index:i,streams:[],note:nil)
         }
         do {
             let response: StreamResponse = try await fetch(source,["stream",type,id])

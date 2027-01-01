@@ -204,7 +204,7 @@ struct PlayerScreen:View {
     /// Too narrow for every button
     private var upright:Bool { Turning.possible && height != .compact }
     private var fillName:String { fill ? "Fit" : "Fill" }
-    private var fillIcon:String { fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right" }
+    private var fillIcon:String { fill ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward" }
     private func skip(_ seconds:Double) {
         guard engine.seekable && !dragging && !item.live else { return }
         if showing { reveal() }
@@ -297,7 +297,7 @@ struct PlayerScreen:View {
                 else if engine.seekable { TravelBar(engine:engine,dragging:$dragging,peek:peek,ahead:ahead) }
                 else { Text("This source can’t be scrubbed").font(.footnote).foregroundStyle(Look.muted).frame(height:50) }
                 if Turning.possible {
-                    HStack { Spacer(); round(height == .compact ? "Turn upright" : "Turn sideways","rotate.right") { Turning.turn(to:height == .compact ? .portrait : Turning.sideways) }.accessibilityIdentifier("turn") }
+                    HStack { Spacer(); round(height == .compact ? "Leave full screen" : "Full screen",height == .compact ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { Turning.turn(to:height == .compact ? .portrait : Turning.sideways) }.accessibilityIdentifier("turn") }
                 }
             }.padding(.horizontal,20)
             HStack(spacing:36) {
@@ -371,24 +371,28 @@ struct PlayerScreen:View {
 /// How an iPhone's player lies. It follows the phone; the button turns it by hand, also with the rotation lock on.
 @MainActor enum Turning {
     static let possible = UIDevice.current.userInterfaceIdiom == .phone
-    /// Set by the button, and held until the phone itself is turned that way
-    private static var held:UIInterfaceOrientationMask?
+    /// Set by the button, and held until the phone itself is turned
+    private static var held = false
+    /// How the phone lay when last felt, and when the button was tapped. Flat on a table says nothing.
+    private static var sideLying = false, before = false
 
     static func follow() {
         guard possible else { return }
-        held = nil
+        held = false
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        sideLying = UIDevice.current.orientation.isLandscape
         allow(.allButUpsideDown)
     }
     static func stop() {
         guard possible else { return }
-        held = nil
+        held = false
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
         turn(to:.portrait)
-        held = nil
+        held = false
     }
     static func turn(to way:UIInterfaceOrientationMask) {
-        held = way
+        held = true
+        before = sideLying
         allow(way)
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.requestGeometryUpdate(.iOS(interfaceOrientations:way)) }
     }
@@ -396,8 +400,10 @@ struct PlayerScreen:View {
     static var sideways:UIInterfaceOrientationMask { UIDevice.current.orientation == .landscapeRight ? .landscapeLeft : .landscapeRight }
     static func felt() {
         let now = UIDevice.current.orientation
-        guard let held, held == .portrait ? now == .portrait : now.isLandscape else { return }
-        Self.held = nil
+        guard now.isLandscape || now == .portrait else { return }
+        sideLying = now.isLandscape
+        guard held, sideLying != before else { return }
+        held = false
         allow(.allButUpsideDown)
     }
     private static func allow(_ ways:UIInterfaceOrientationMask) {

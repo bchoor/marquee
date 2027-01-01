@@ -26,7 +26,7 @@ struct TitleScreen:View {
     private var waits:Bool { movie.type == "series" && picked == nil }
 
     var body:some View {
-        ScrollView {
+        ScrollViewReader { page in ScrollView {
             VStack(alignment:.leading,spacing:22) {
                 Hero(movie:movie) {
                     Name(movie:movie)
@@ -38,12 +38,16 @@ struct TitleScreen:View {
                 HStack(alignment:.top,spacing:20) {
                     parts
                     if wide && !waits {
-                        SourceList(finder:finder,movie:movie) { store.play(movie,picked,$0,chosen:true) }
+                        SourceList(finder:finder,movie:movie,typing:{
+                            // Once the keyboard is up, the list starts at the top of what it leaves free
+                            Task { try? await Task.sleep(for:.seconds(0.4)); withAnimation { page.scrollTo("sources",anchor:.top) } }
+                        }) { store.play(movie,picked,$0,chosen:true) }
                             .padding(18).background(Look.surface,in:RoundedRectangle(cornerRadius:22)).frame(width:380).padding(.trailing,Look.edge)
+                            .background(alignment:.top) { Color.clear.frame(height:1).id("sources").padding(.top,-84) }
                     }
                 }
             }.padding(.bottom,40)
-        }
+        } }
         .scrollIndicators(.hidden).scrollDismissesKeyboard(.immediately).ignoresSafeArea(edges:.top).background(Look.page)
         .onGeometryChange(for:Bool.self) { $0.size.width > 860 } action: { wide = $0 }
         .toolbarBackground(.hidden,for:.navigationBar)

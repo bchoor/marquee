@@ -28,13 +28,14 @@ struct Sift:Equatable,Sendable {
         var there = [Group:[(name:String,count:Int)]]()
         var left = [Stream]()
     }
-    func run(_ rows:[Stream]) -> Result {
+    /// `order` holds the same sources in the add-ons' own order, which the From ticks follow
+    func run(_ rows:[Stream],order:[Stream]) -> Result {
         var out = Result(), counts = [Group:[String:Int]](), names = [String]()
+        for row in order where !names.contains(row.label) { names.append(row.label) }
         let words = words.split(separator:" ").map(String.init), ticks = picked.filter { !$0.value.isEmpty }
         for row in rows {
             let hits = words.allSatisfy { row.summary.localizedStandardContains($0) }
             let chips = Dictionary(uniqueKeysWithValues:Group.allCases.map { ($0,row.chip($0)) })
-            if !names.contains(row.label) { names.append(row.label) }
             for group in Group.allCases { counts[group,default:[:]][chips[group]!,default:0] += 1 }
             if hits && ticks.allSatisfy({ $0.value.contains(chips[$0.key]!) }) { out.left.append(row) }
         }
@@ -74,6 +75,7 @@ extension Stream.Wait {
 struct SiftBar:View {
     @Binding var sift:Sift
     let result:Sift.Result
+    var began:() -> Void = {}
     @FocusState private var typing:Bool
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
@@ -90,7 +92,7 @@ struct SiftBar:View {
                     }
                 }.padding(.horizontal,20)
             }.scrollIndicators(.hidden).padding(.horizontal,-20)
-        }
+        }.onChange(of:typing) { if typing { began() } }
     }
     private func token(_ group:Sift.Group,_ there:[(name:String,count:Int)]) -> some View {
         let on = sift.picked[group] ?? []

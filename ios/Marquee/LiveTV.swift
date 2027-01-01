@@ -160,7 +160,7 @@ private struct TVForm:View {
                     if !draft.direct { field("XMLTV URL (optional)",$draft.guide) }
                     Toggle("Show addresses",isOn:$visible)
                 } footer: {
-                    Text("Prefer HTTPS. Plain HTTP is unencrypted and may be blocked by iOS. Never include login details." +
+                    Text("Prefer HTTPS. Plain HTTP is unencrypted. Never include login details." +
                          (draft.direct ? "" : " XMLTV supports .xml and .xml.gz."))
                 }
                 if let issue = model.issue { Text(issue).foregroundStyle(Look.warn) }
@@ -191,8 +191,7 @@ struct LiveGuide:View {
         let direct:[Source]
     }
     private func open(_ channel:TVChannel) {
-        var source = Stream(url:channel.url,label:channel.name)
-        source.confirmedLiveHTTP = channel.url.scheme?.lowercased() == "http"
+        let source = Stream(url:channel.url,label:channel.name)
         let channel = Movie(id:channel.id.uuidString,type:"tv",name:channel.name)
         store.playing = PlayItem(movie:channel,streams:[source],live:true)
     }
