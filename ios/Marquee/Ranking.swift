@@ -65,6 +65,7 @@ struct Ranked:Sendable {
     var sure = true
     /// What the player goes through, in order
     var line = [Stream]()
+    let stamp = UUID()
     var pick:Stream? { best.first ?? closest }
     var count:Int { all.count }
 }
