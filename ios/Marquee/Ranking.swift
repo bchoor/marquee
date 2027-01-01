@@ -26,7 +26,7 @@ enum CopySize:String,CaseIterable,Codable,Sendable {
     /// Gigabytes an hour a copy may take
     func cap(_ screen:Screen) -> Double {
         switch self {
-        case .smaller: return screen.pad ? 0.8 : 0.65
+        case .smaller: return screen.pad ? 0.8 : 0.7
         case .balanced: return screen.pad ? 1.6 : 1.2
         case .sharper: return screen.pad ? 2.8 : 2.0
         }
@@ -34,11 +34,12 @@ enum CopySize:String,CaseIterable,Codable,Sendable {
 }
 enum Purpose:Equatable,Sendable {
     case watch(cellular:Bool)
-    case keep(CopySize)
+    /// Gigabytes an hour a copy may take
+    case keep(Double)
     func cap(_ screen:Screen) -> Double {
         switch self {
         case .watch(let cellular): return cellular ? 5 : 12
-        case .keep(let size): return size.cap(screen)*8000/3600
+        case .keep(let rate): return rate*8000/3600
         }
     }
 }
@@ -132,6 +133,8 @@ enum Ranking {
         if lines > 2160 { return .other(.big) }
         let sharp = min(1,lines/screen.lines)
         guard let rate = row.mbps(minutes) else {
+            // A copy is only small when its size an hour is known to be
+            if keeping && row.byteCount != nil { return .other(sharp >= 0.5 ? .big : .low) }
             if row.remux || (keeping && row.byteCount == nil) { return .other(row.remux ? .big : .low) }
             // Size unknown: usable, but behind every file that says what it costs
             return sharp >= 0.6 && lines <= 1080 ? .fits(sharp*10) : .other(sharp >= 0.6 ? .big : .low)
@@ -140,7 +143,7 @@ enum Ranking {
         // Newer formats carry the same picture in fewer bits
         let worth = rate*(av1 ? 2 : hevc ? 1.6 : 1)
         var floor = 0.6
-        if case .keep(let size) = purpose { floor = size == .smaller ? 0.4 : 0.5 }
+        if case .keep(let most) = purpose { floor = most <= 0.8 ? 0.4 : 0.5 }
         if sharp < floor || worth < 1.6*pow(min(lines,1080)/1080,1.5) { return .other(.low) }
         let needed = 8*pow(min(lines,screen.lines)/1080,1.5)
         let look = sharp*(1-exp(-2*worth/needed))

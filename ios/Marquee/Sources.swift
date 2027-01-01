@@ -29,6 +29,10 @@ struct SourceList:View {
     let finder:Finder
     let movie:Movie
     var titled = true
+    /// The one in use, when the list is for choosing another
+    var chosen:UUID?
+    /// What picking a source would lead to, under each one
+    var note:((Stream) -> (text:String,color:Color))?
     let play:([Stream]) -> Void
     @Environment(Store.self) private var store
     @State private var everything = false
@@ -55,17 +59,18 @@ struct SourceList:View {
                 rows(ranked.all,ranked)
             } else {
                 if !ranked.best.isEmpty {
-                    Text("Sharp enough for this screen, light enough to start fast.").font(.footnote).foregroundStyle(Look.muted)
+                    Text(note == nil ? "Sharp enough for this screen, light enough to start fast." : "Small enough to download as they are.").font(.footnote).foregroundStyle(Look.muted)
                 } else if !finder.busy {
-                    Text(ranked.count == 0 ? "No add-on gave a source. What each one said is below." : "Nothing here suits this \(name) well. The rest are below.").font(.subheadline).foregroundStyle(Look.muted)
+                    Text(ranked.count == 0 ? "No add-on gave a source. What each one said is below." : note == nil ? "Nothing here suits this \(name) well. The rest are below." : "No copy is this small. A bigger one gets made smaller here.").font(.subheadline).foregroundStyle(Look.muted)
                 }
                 rows(ranked.best,ranked)
                 let rest = ranked.count - ranked.best.count
                 if rest > 0 { others(ranked,rest) }
             }
-            if store.cellular { Label("On cellular, the limit is 5 Mbps.",systemImage:"antenna.radiowaves.left.and.right").font(.footnote).foregroundStyle(Look.muted) }
+            if store.cellular, note == nil { Label("On cellular, the limit is 5 Mbps.",systemImage:"antenna.radiowaves.left.and.right").font(.footnote).foregroundStyle(Look.muted) }
             if !finder.busy && !finder.notes.isEmpty { answers }
         }
+        .onAppear { if note != nil { more = true; open = [.big] } }
         .task(id:ask) {
             let all = ranked.all
             let now = await Task.detached(priority:.userInitiated) { sift.run(all) }.value
@@ -76,7 +81,7 @@ struct SourceList:View {
         LazyVStack(spacing:8) {
             ForEach(streams) { one in
                 Button { play([one] + ranked.best.filter { $0.id != one.id }) } label: {
-                    SourceCard(stream:one,minutes:movie.minutes,best:ranked.sure && one.id == ranked.best.first?.id)
+                    SourceCard(stream:one,minutes:finder.length(movie.minutes),best:ranked.sure && one.id == ranked.best.first?.id,note:note?(one),on:chosen == one.id)
                 }.buttonStyle(RowPress())
             }
         }
@@ -127,6 +132,8 @@ struct SourceCard:View {
     let stream:Stream
     let minutes:Int?
     let best:Bool
+    var note:(text:String,color:Color)?
+    var on = false
     var body:some View {
         HStack(spacing:12) {
             VStack(spacing:5) {
@@ -147,11 +154,12 @@ struct SourceCard:View {
                     Text(stream.wait.name).fontWeight(.semibold).foregroundStyle(stream.wait.tint).layoutPriority(1)
                     Text("· " + facts).foregroundStyle(Look.muted)
                 }.font(.caption).lineLimit(1)
+                if let note { Text(note.text).font(.footnote.weight(.semibold)).foregroundStyle(note.color).lineLimit(1) }
             }
         }
         .padding(10).background(Look.raised,in:RoundedRectangle(cornerRadius:16))
-        .overlay { if best { RoundedRectangle(cornerRadius:16).stroke(Look.accent,lineWidth:1.5) } }
-        .contentShape(Rectangle()).accessibilityElement(children:.ignore).accessibilityLabel("Play " + stream.summary)
+        .overlay { if on || best && note == nil { RoundedRectangle(cornerRadius:16).stroke(Look.accent,lineWidth:1.5) } }
+        .contentShape(Rectangle()).accessibilityElement(children:.ignore).accessibilityLabel((note.map { "Use, " + $0.text + ", " } ?? "Play ") + stream.summary).accessibilityAddTraits(on ? .isSelected : [])
     }
     private var facts:String {
         var out = [String]()
@@ -167,59 +175,64 @@ struct Keeping:Identifiable {
     let episode:Episode?
     var id:String { episode?.id ?? movie.id }
 }
-/// Pick a size, see the real file behind it, download
+/// Set a size, see what it is made from, download
 struct KeepSheet:View {
     let item:Keeping
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var finder = Finder()
-    @State private var picks = [CopySize:Stream]()
-    @State private var closest:Stream?
-    @State private var size = CopySize.balanced
-    @State private var wifi = true
-    @State private var pinned = false
-    @State private var other:Stream?
+    /// Gigabytes an hour
+    @State private var goal = 0.7
+    @State private var own:Stream?
     @State private var choosing = false
     @State private var ready = false
     @State private var whole = false
-    private var chosen:Stream? { other ?? picks[size] ?? (picks.isEmpty ? closest : nil) }
-    private var small:Bool { !picks.isEmpty && other == nil }
-    /// What the file would weigh after shrinking, when that is worth doing
-    private func shrunk(_ stream:Stream,_ size:CopySize) -> Int64? {
-        guard !small, let bytes = stream.byteCount, let minutes = item.movie.minutes else { return nil }
-        let after = Int64(size.cap(Screen.here)*Double(minutes)/60*1e9)
-        return after*3/2 < bytes ? after : nil
-    }
-    private var sizes:[CopySize] { chosen.map { one in CopySize.allCases.filter { shrunk(one,$0) != nil } } ?? [] }
-    private var shrinks:Bool { !whole && sizes.contains(size) }
+    @State private var every = false
+    @State private var wifi = true
+    @State private var pinned = false
+    private var film:Bool { item.episode == nil }
+    private var minutes:Int? { finder.length(item.movie.minutes) }
+    private var hours:Double? { minutes.map { Double($0)/60 } }
+    private var chosen:Stream? { own ?? finder.ranked.pick }
+    /// Whether the file is enough over the size to make it smaller. One of unknown length is measured once it is here.
+    private func over(_ stream:Stream) -> Bool { stream.rate(minutes).map { $0 > goal*Shrinker.slack } ?? true }
+    /// A little over the size: making it again would cost more detail than it saves room
+    private func near(_ stream:Stream) -> Bool { !over(stream) && stream.rate(minutes).map { $0 > goal } ?? true }
+    private func shrinks(_ stream:Stream) -> Bool { !whole && over(stream) }
+    /// The size in this title's own terms, or an hour's worth when its length isn't known
+    private func size(_ rate:Double) -> String { hours.map { gigabytes(Int64(rate*$0*1e9)) } ?? hourly(rate) }
+    private func result(_ stream:Stream) -> Int64? { shrinks(stream) ? hours.map { Int64(goal*$0*1e9) } : stream.byteCount }
+
     var body:some View {
         let keeper = store.downloads
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
-                SheetTitle(title:"Download")
-                HStack(spacing:14) {
-                    Art(address:item.movie.poster,title:item.movie.name,pixels:300).frame(width:62,height:92).clipShape(RoundedRectangle(cornerRadius:8))
-                    VStack(alignment:.leading,spacing:4) {
-                        Text(item.movie.name).font(.headline)
-                        Text([item.episode.map { $0.code + " · " + $0.title } ?? item.movie.year,item.movie.minutes.map(spell)].compactMap { $0 }.joined(separator:" · "))
-                            .font(.subheadline).foregroundStyle(Look.muted)
+                if choosing { chooser } else {
+                    SheetTitle(title:"Download")
+                    HStack(spacing:14) {
+                        Art(address:item.movie.poster,title:item.movie.name,pixels:300).frame(width:48,height:72).clipShape(RoundedRectangle(cornerRadius:8))
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(item.movie.name).font(.headline)
+                            Text([item.episode.map { $0.code + " · " + $0.title } ?? item.movie.year,minutes.map(spell) ?? (!ready || chosen == nil ? nil : finder.measuring ? "Checking the length…" : "Length unknown")].compactMap { $0 }.joined(separator:" · "))
+                                .font(.subheadline).foregroundStyle(Look.muted)
+                        }
                     }
+                    if let old = keeper.item(item.id) { existing(old) }
+                    else if !ready { HStack(spacing:10) { ProgressView(); Text("Looking for a small copy") }.frame(maxWidth:.infinity).padding(40) }
+                    else if let chosen { offer(chosen) }
+                    else { Notice(icon:"arrow.down.to.line",title:"Nothing to download",text:"None of your add-ons has a file of this one.") }
                 }
-                if let old = keeper.item(item.id) { existing(old) }
-                else if !ready { HStack(spacing:10) { ProgressView(); Text("Looking for a small copy") }.frame(maxWidth:.infinity).padding(40) }
-                else if choosing {
-                    SourceList(finder:finder,movie:item.movie,titled:false) { other = $0.first; choosing = false }
-                } else if let chosen { offer(chosen) }
-                else { Notice(icon:"arrow.down.to.line",title:"Nothing to download",text:"None of your add-ons has a file of this one.") }
             }.padding(20)
         }
+        .scrollDismissesKeyboard(.immediately)
         .background(Look.surface).presentationBackground(Look.surface).presentationDetents([.large])
         .safeAreaInset(edge:.bottom) {
             if ready, !choosing, let chosen, keeper.item(item.id) == nil {
-                VStack(spacing:4) {
+                VStack(spacing:2) {
                     Button { add(chosen) } label: { Label("Download " + (chosen.byteCount.map(gigabytes) ?? ""),systemImage:"arrow.down.to.line") }
                         .buttonStyle(PlayStyle()).accessibilityIdentifier("download")
-                    Button("Choose another source") { choosing = true }.font(.headline).foregroundStyle(Look.peach).frame(minHeight:48)
+                    Button { if add(chosen) { store.play(item.movie,item.episode) } } label: { Label("Download and watch now",systemImage:"play.fill").font(.headline).foregroundStyle(Look.peach).frame(maxWidth:.infinity,minHeight:48).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).accessibilityIdentifier("download-watch")
                 }.padding(.horizontal,20).padding(.top,10).background(Look.surface)
             }
         }
@@ -228,43 +241,67 @@ struct KeepSheet:View {
         } message: { Text(keeper.problem ?? "") }
         .task {
             guard keeper.item(item.id) == nil else { return }
-            size = keeper.rules.size
+            goal = keeper.rules.rate(film:film)
             wifi = keeper.rules.wifiOnly
-            await finder.find(item.movie,item.episode,store.account.sources,.keep(size))
-            for one in CopySize.allCases {
-                let ranked = await finder.settle(.keep(one),item.movie.minutes)
-                picks[one] = ranked.best.first
-                if one == .balanced { closest = ranked.closest }
-            }
-            if picks[size] == nil, let first = CopySize.allCases.first(where:{ picks[$0] != nil }) { size = first }
+            await finder.find(item.movie,item.episode,store.account.sources,.keep(goal))
+            guard !Task.isCancelled else { return }
             ready = true
         }
+        // Another size can mean another file
+        .task(id:"\(ready) \(goal)") { if ready { await finder.aim(.keep(goal),item.movie.minutes) } }
+        // A file picked by hand may be the first to say how long the title is
+        .task(id:own?.id) { if let own { await finder.measure(own,item.movie.minutes) } }
     }
-    private func add(_ stream:Stream) {
-        guard store.downloads.add(item.movie,item.episode,stream,size:size,wifiOnly:wifi,shrinks:shrinks) else { return }
-        if pinned { store.downloads.pin(item.id) }
+    @discardableResult private func add(_ stream:Stream) -> Bool {
+        let keeper = store.downloads
+        var movie = item.movie
+        if movie.minutes == nil { movie.runtime = minutes.map { "\($0) min" } }
+        guard keeper.add(movie,item.episode,stream,rate:goal,wifiOnly:wifi,whole:whole) else { return false }
+        if every { keeper.rules.set(goal,film:film) }
+        if pinned { keeper.pin(item.id) }
         dismiss()
+        return true
     }
+
+    // MARK: The size and the file
     @ViewBuilder private func offer(_ chosen:Stream) -> some View {
-        HStack(spacing:14) {
-            Image(systemName:small ? "checkmark" : "exclamationmark.triangle").font(.headline).foregroundStyle(small ? Look.go : Look.warn)
-            VStack(alignment:.leading,spacing:2) {
-                Text(small ? "A small copy already exists" : other != nil ? "Your pick" : "Every copy is big").font(.headline).foregroundStyle(small ? Look.go : Look.warn)
-                Text(small ? "It downloads as it is, with almost no battery used." : shrinks ? "It downloads whole, then this \(Screen.here.name) makes it smaller. That takes a while and uses battery." : other != nil ? "This is the file that will be saved." : "This is the smallest one that plays here.").font(.footnote)
-            }
-            Spacer(minLength:0)
-        }.padding(14).background(small ? Look.goBack : Look.raised,in:RoundedRectangle(cornerRadius:16))
-        if small {
-            ForEach(CopySize.allCases,id:\.self) { one in
-                if let stream = picks[one] { choice(one.rawValue,about(stream),stream.byteCount.map(gigabytes),size == one) { size = one } }
-            }
-        } else {
-            ForEach(sizes,id:\.self) { one in
-                choice(one.rawValue,"Shrunk here to 1080p or less",shrunk(chosen,one).map { "About " + gigabytes($0) },shrinks && size == one) { size = one; whole = false }
-            }
-            choice(sizes.isEmpty ? chosen.label : "As it is",about(chosen),chosen.byteCount.map(gigabytes),!shrinks) { whole = true }
-        }
+        let shrinks = shrinks(chosen), looks = looks(chosen), usual = store.downloads.rules.rate(film:film)
+        VStack(alignment:.leading,spacing:12) {
+            HStack { Text("Size").foregroundStyle(Look.muted); Spacer(); Text(looks.text).fontWeight(.semibold).foregroundStyle(looks.color) }.font(.subheadline)
+            Text(result(chosen).map { (shrinks ? "About " : "") + gigabytes($0) } ?? (shrinks ? hourly(goal) : "Size unknown"))
+                .font(.largeTitle.bold()).contentTransition(.numericText()).accessibilityIdentifier("size")
+            Slider(value:Binding(get:{ goal },set:{ goal = $0; whole = false }),in:KeepRules.dial,step:0.05) { Text("Size") }
+                .tint(Look.accent).accessibilityValue(size(goal)).accessibilityIdentifier("dial")
+            HStack(spacing:0) {
+                ForEach(CopySize.allCases,id:\.self) { one in
+                    let rate = one.cap(Screen.here), on = abs(goal-rate) < 0.01
+                    Button { goal = rate; whole = false } label: {
+                        VStack(spacing:1) { Text(one.rawValue).fontWeight(.semibold); Text(size(rate)) }.font(.footnote).lineLimit(1).minimumScaleFactor(0.8)
+                            .foregroundStyle(on ? Look.ink : Look.text).frame(maxWidth:.infinity,minHeight:44)
+                            .background(on ? Look.peach : .clear,in:Capsule()).contentShape(Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }.padding(4).background(Look.surface,in:Capsule())
+        }.padding(16).background(Look.raised,in:RoundedRectangle(cornerRadius:18))
+        Button { choosing = true } label: {
+            HStack(spacing:12) {
+                VStack(alignment:.leading,spacing:3) {
+                    Text("Made from · " + (own == nil ? "Picked for you" : "Your pick")).font(.footnote).foregroundStyle(Look.muted)
+                    Text(about(chosen)).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength:0)
+                Text(chosen.byteCount.map(gigabytes) ?? "Size unknown").font(.headline)
+                Image(systemName:"chevron.right").foregroundStyle(Look.muted)
+            }.padding(16).background(Look.raised,in:RoundedRectangle(cornerRadius:18)).contentShape(Rectangle())
+        }.buttonStyle(RowPress()).accessibilityIdentifier("made-from")
+        Label(says(chosen,shrinks),systemImage:shrinks ? "bolt.fill" : "checkmark").font(.footnote).foregroundStyle(shrinks || over(chosen) ? Look.warn : Look.go).padding(.horizontal,4)
         Panel(fill:Look.raised) {
+            if over(chosen) {
+                Setting(title:"Keep the full size",note:chosen.byteCount.map { "All " + gigabytes($0) + ", nothing made smaller" }) { Toggle("Keep the full size",isOn:$whole).labelsHidden().tint(Look.accent) }
+            }
+            Setting(title:film ? "Use for every movie" : "Use for every episode",note:hourly(goal) + (film ? ", for all movies" : ", for all shows")) {
+                Toggle("Use for every one",isOn:Binding(get:{ every || abs(goal-usual) < 0.01 },set:{ every = $0 })).labelsHidden().tint(Look.accent).disabled(abs(goal-usual) < 0.01)
+            }
             Setting(title:"Keep it") {
                 Picker("Keep it",selection:$pinned) {
                     Text(store.downloads.rules.watchedDays < 0 ? "Until space runs out" : store.downloads.rules.watchedDays == 0 ? "Until I watch it" : "\(days(store.downloads.rules.watchedDays)) after I watch").tag(false)
@@ -273,28 +310,48 @@ struct KeepSheet:View {
             }
             Setting(title:"Wi-Fi only") { Toggle("Wi-Fi only",isOn:$wifi).labelsHidden().tint(Look.accent) }
         }
-        let keeper = store.downloads, after = keeper.used + keeper.onTheWay + ((shrinks ? shrunk(chosen,size) : nil) ?? chosen.byteCount ?? 0)
+        let keeper = store.downloads, after = keeper.used + keeper.onTheWay + (result(chosen) ?? chosen.byteCount ?? 0)
         VStack(spacing:8) {
             HStack { Text("Marquee’s space on this \(Screen.here.name)"); Spacer(); Text("\(gigabytes(after)) of \(keeper.rules.limit) GB after this").fontWeight(.semibold) }.font(.footnote)
             Bar(value:Double(after)/Double(keeper.limit),height:7)
         }
     }
-    private func about(_ stream:Stream) -> String {
-        [[stream.quality,stream.picture].compactMap { $0 }.joined(separator:" "),stream.spoken,stream.sound].compactMap { $0 }.joined(separator:" · ")
+    private func says(_ stream:Stream,_ shrinks:Bool) -> String {
+        if shrinks {
+            let from = stream.byteCount.map(gigabytes) ?? "it"
+            return "Downloads \(from), then this \(Screen.here.name) makes it \(hours == nil ? hourly(goal) : size(goal)). The big file goes after that."
+        }
+        return over(stream) ? "This is bigger than your size. It stays as it is." : near(stream) ? "This copy is just over your size, so it stays as it is." : "This copy is already the right size. No shrinking, hardly any battery."
     }
-    private func choice(_ name:String,_ detail:String,_ weight:String?,_ on:Bool,_ pick:@escaping () -> Void) -> some View {
-        Button(action:pick) {
-            HStack(spacing:14) {
-                Image(systemName:on ? "largecircle.fill.circle" : "circle").font(.title2).foregroundStyle(on ? Look.accent : Look.muted)
-                VStack(alignment:.leading,spacing:2) {
-                    Text(name).font(.headline)
-                    Text(detail).font(.footnote).foregroundStyle(Look.muted)
-                }
-                Spacer()
-                Text(weight ?? "Size unknown").font(.headline)
-            }.padding(14).background(Look.raised,in:RoundedRectangle(cornerRadius:16))
-                .overlay { if on { RoundedRectangle(cornerRadius:16).stroke(Look.accent,lineWidth:1.5) } }
-        }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    /// How the result will look on this screen
+    private func looks(_ stream:Stream) -> (text:String,color:Color) {
+        // A copy made here is HEVC; an older format needs more for the same picture
+        let old = !["HEVC","H265","X265","AV1"].contains(stream.codec?.replacingOccurrences(of:".",with:"") ?? "")
+        let rate = shrinks(stream) ? goal : (stream.rate(minutes) ?? goal)/(old ? 1.6 : 1)
+        let lines = stream.lines ?? 0
+        if rate >= 0.69 && lines >= 720 { return ("Sharp on this \(Screen.here.name)",Look.go) }
+        if rate >= 0.5 && lines >= 720 { return ("Good, a little soft in fast scenes",Look.warn) }
+        return (lines > 0 && lines < 720 ? "Soft on this \(Screen.here.name)" : "Soft in fast scenes",Look.warn)
+    }
+    private func about(_ stream:Stream) -> String {
+        [[stream.quality,stream.picture].compactMap { $0 }.joined(separator:" "),stream.spoken,stream.sound,stream.codec].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator:" · ")
+    }
+
+    // MARK: Another file
+    @ViewBuilder private var chooser:some View {
+        HStack(spacing:12) {
+            Button("Back",systemImage:"chevron.left") { choosing = false }.labelStyle(.iconOnly).buttonStyle(QuietStyle(round:true)).accessibilityIdentifier("back")
+            VStack(alignment:.leading,spacing:2) {
+                Text("Make it from").font(.title3.bold())
+                Text("Aiming for " + size(goal)).font(.footnote).foregroundStyle(Look.muted)
+            }
+            Spacer(minLength:0)
+            if own != nil { Button("Let Marquee pick") { own = nil; whole = false; choosing = false }.font(.subheadline.weight(.semibold)).foregroundStyle(Look.peach).frame(minHeight:44) }
+        }
+        SourceList(finder:finder,movie:item.movie,titled:false,chosen:chosen?.id,note:{ one in
+            guard over(one) else { return near(one) ? ("Just over your size, no shrinking",Look.muted) : ("Small enough, no shrinking",Look.go) }
+            return ("Shrinks to about " + size(goal),Look.warn)
+        }) { own = $0.first; whole = false; choosing = false }
     }
     private func existing(_ old:Download) -> some View {
         VStack(spacing:12) {
@@ -303,4 +360,6 @@ struct KeepSheet:View {
         }
     }
 }
+/// "0.7 GB an hour"
+func hourly(_ rate:Double) -> String { rate.formatted(.number.precision(.fractionLength(1...2))) + " GB an hour" }
 func days(_ n:Int) -> String { n == 1 ? "1 day" : "\(n) days" }

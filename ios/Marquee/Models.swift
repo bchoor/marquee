@@ -232,10 +232,14 @@ struct Stream: Identifiable {
     var seconds: Double?
     /// Megabits a second: declared, or worked out from the size and the length
     func mbps(_ minutes: Int?) -> Double? {
-        if let byteCount, let time = seconds ?? minutes.map({ Double($0)*60 }), time > 60 { return Double(byteCount)*8/time/1e6 }
+        if let byteCount, let time = heard?.length ?? seconds ?? minutes.map({ Double($0)*60 }), time > 60 { return Double(byteCount)*8/time/1e6 }
         return declaredRate
     }
     var declaredRate: Double?
+    /// Gigabytes an hour
+    func rate(_ minutes: Int?) -> Double? { mbps(minutes).map { $0*3600/8000 } }
+    /// A download that is still filling up
+    var filling: Bool { url.isFileURL && url.pathExtension == "part" }
     var summary: String {
         var terms = [label,file] + badges
         terms += [quality,picture,sound,size,codec,runtime,rate].compactMap { $0 }

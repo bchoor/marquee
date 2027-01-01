@@ -18,6 +18,8 @@ final class FilmFeed:@unchecked Sendable {
     private var packet = av_packet_alloc()
     private var index:Int32 = -1
     private var kind:CMFormatDescription?
+    /// For a download that is still coming
+    private var reader:PartReader?
     private var showsFrom = 0.0
     private var closed:Bool { lock.withLock { gone } }
     let clock:CMTimebase?
@@ -32,11 +34,16 @@ final class FilmFeed:@unchecked Sendable {
     }
     deinit {
         // Hanging up can wait on the network, so never here: the last owner may be the screen
+        let own = reader != nil, reader = reader
         let input = input.map { Int(bitPattern:$0) }, packet = packet.map { Int(bitPattern:$0) }
         queue.async {
             var film = input.flatMap { UnsafeMutablePointer<AVFormatContext>(bitPattern:$0) }, piece = packet.flatMap { UnsafeMutablePointer<AVPacket>(bitPattern:$0) }
             film?.pointee.interrupt_callback = AVIOInterruptCB(callback:{ _ in 1 },opaque:nil)
+            // A reader of our own isn't closed along with the file
+            var pipe = own ? film?.pointee.pb : nil
             avformat_close_input(&film); av_packet_free(&piece)
+            if pipe != nil { av_freep(&pipe!.pointee.buffer); avio_context_free(&pipe) }
+            withExtendedLifetime(reader) {}
         }
     }
 
@@ -54,6 +61,7 @@ final class FilmFeed:@unchecked Sendable {
     func go(to time:Double) { queue.async { self.jump(time) } }
     func close() {
         lock.withLock { gone = true }
+        reader?.stop()
         layer.sampleBufferRenderer.stopRequestingMediaData()
         layer.sampleBufferRenderer.flush(removingDisplayedImage:true)
     }
@@ -69,6 +77,19 @@ final class FilmFeed:@unchecked Sendable {
         input = avformat_alloc_context()
         input?.pointee.interrupt_callback = AVIOInterruptCB(callback:{ Unmanaged<FilmFeed>.fromOpaque($0!).takeUnretainedValue().closed ? 1 : 0 },
                                                           opaque:Unmanaged.passUnretained(self).toOpaque())
+        if stream.filling {
+            guard let part = Transfers.shared.part(named:stream.url.lastPathComponent) else { return nil }
+            let reader = PartReader(part) { [weak self] in self?.closed ?? true }
+            self.reader = reader
+            input?.pointee.pb = avio_alloc_context(av_malloc(65536).assumingMemoryBound(to:UInt8.self),65536,0,Unmanaged.passUnretained(reader).toOpaque(),{ me,to,most in
+                guard let me, let to else { return -1 }
+                let n = Unmanaged<PartReader>.fromOpaque(me).takeUnretainedValue().read(to,Int(most))
+                return n > 0 ? Int32(n) : -541478725 // AVERROR_EOF
+            },nil,{ me,to,how in
+                let reader = Unmanaged<PartReader>.fromOpaque(me!).takeUnretainedValue()
+                return how & AVSEEK_SIZE != 0 ? reader.total : how == SEEK_SET ? reader.seek(to) : -1
+            })
+        }
         guard avformat_open_input(&input,path,nil,&options) >= 0, let input, avformat_find_stream_info(input,nil) >= 0 else { return nil }
         index = av_find_best_stream(input,AVMEDIA_TYPE_VIDEO,-1,-1,nil,0)
         guard index >= 0, let par = input.pointee.streams[Int(index)]!.pointee.codecpar, let extra = par.pointee.extradata, par.pointee.extradata_size > 6 else { return nil }

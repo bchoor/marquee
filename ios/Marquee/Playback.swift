@@ -112,7 +112,7 @@ final class Wire:@unchecked Sendable {
                 var status = mpv_set_option(mpv,"wid",MPV_FORMAT_INT64,&wid)
                 for (key,value) in settings where status >= 0 { status = mpv_set_option_string(mpv,key,value) }
                 if status >= 0 { status = mpv_initialize(mpv) }
-                if status >= 0 { mpv_request_log_messages(mpv,"warn"); self.command(["loadfile",path,"replace"]) }
+                if status >= 0 { PartReader.teach(mpv); mpv_request_log_messages(mpv,"warn"); self.command(["loadfile",path,"replace"]) }
                 done.resume(returning:min(0,status))
             }
         }
@@ -218,6 +218,8 @@ final class Wire:@unchecked Sendable {
     private var resumeAfterSeek = false
     private var seekStarted = Date.distantPast
     private var lastProgress = Date()
+    /// A download that is still coming answers slower than a source, and that is no fault
+    private var patience = 1.0
     private var trackCount = -1
     private let preferences = UserDefaults.standard
     private let keys = ["file-format","video-codec","width","height","video-params/aspect","container-fps","video-bitrate",
@@ -319,6 +321,7 @@ final class Wire:@unchecked Sendable {
             guard let roots = verifiedRoots else { throw Failure.trust }
             settings.append(("tls-ca-file",roots.path))
         }
+        if stream.filling { return ("part://" + url.lastPathComponent,settings + [("cache","yes"),("demuxer-max-bytes","48MiB"),("demuxer-max-back-bytes","24MiB")]) }
         if !local, let agent = stream.userAgent { settings.append(("user-agent",agent)) }
         return (local ? url.path : url.absoluteString,settings)
     }
@@ -362,7 +365,7 @@ final class Wire:@unchecked Sendable {
                 pendingSeek = nil
                 position = current
                 pause(!resumeAfterSeek)
-            } else if now.timeIntervalSince(seekStarted) > 20 { throw Failure.seek }
+            } else if now.timeIntervalSince(seekStarted) > 20*patience { throw Failure.seek }
             return
         }
         let waiting = value("paused-for-cache") == "yes"
@@ -374,7 +377,7 @@ final class Wire:@unchecked Sendable {
             position = current
         }
         if !playing { lastProgress = now }
-        if ready && now.timeIntervalSince(lastProgress) > 45 { throw Failure.stalled }
+        if ready && now.timeIntervalSince(lastProgress) > 45*patience { throw Failure.stalled }
     }
 
     /// `accept` sees the tracks before anything is heard. When it says no, nothing plays.
@@ -383,12 +386,13 @@ final class Wire:@unchecked Sendable {
         httpStatus = nil
         certificateRejected = false
         errorCode = nil
+        patience = stream.filling ? 4 : 1
         let audio = AVAudioSession.sharedInstance()
         do {
             try audio.setCategory(.playback,mode:.moviePlayback)
             try audio.setActive(true)
             try await configure(stream)
-            let deadline = Date().addingTimeInterval(45)
+            let deadline = Date().addingTimeInterval(45*patience)
             while !Task.isCancelled {
                 try await Task.sleep(for:.milliseconds(150))
                 try await poll()
@@ -556,6 +560,7 @@ struct TravelBar:View {
     @ObservedObject var engine:PlaybackSession
     @Binding var dragging:Bool
     let peek:Peek
+    let ahead:Ahead
     @State private var anchor:Double?
     @State private var preview = 0.0
     @State private var resume = false
@@ -579,12 +584,16 @@ struct TravelBar:View {
             VStack(spacing:8) {
                 ZStack(alignment:.leading) {
                     Capsule().fill(.white.opacity(0.35)).frame(height:dragging ? 8 : 5)
+                    ForEach(ahead.spans,id:\.lowerBound) { one in
+                        Capsule().fill(Look.peach.opacity(0.6)).frame(width:max(2,width*(one.upperBound-one.lowerBound)),height:dragging ? 8 : 5).offset(x:width*one.lowerBound)
+                    }
                     Capsule().fill(Look.accent).frame(width:x,height:dragging ? 8 : 5)
                     Circle().fill(.white).frame(width:dragging ? 24 : 16,height:dragging ? 24 : 16).offset(x:min(width-16,max(0,x-8)))
                 }.frame(height:24)
                 HStack {
                     Text(timestamp(shown))
                     Spacer()
+                    if ahead.active, let end = ahead.end(from:shown/max(1,engine.duration)) { Text("On this \(Screen.here.name) up to " + timestamp(end*engine.duration)); Spacer() }
                     Text("-" + timestamp(engine.duration-shown))
                 }.font(.caption.monospacedDigit())
             }

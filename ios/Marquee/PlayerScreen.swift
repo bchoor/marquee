@@ -23,6 +23,7 @@ struct PlayerScreen:View {
     /// The first source that opened without the wanted language, in case none has it
     @State private var spare:(index:Int,readable:Bool)?
     @State private var notice = ""
+    @State private var ahead = Ahead()
     @State private var panel:Panel?
     @State private var visible = true
     @State private var dragging = false
@@ -58,7 +59,8 @@ struct PlayerScreen:View {
             } else if engine.ready {
                 touch.ignoresSafeArea().accessibilityHidden(true)
                 if showing { controls.transition(.opacity) }
-                if engine.buffering { ProgressView().controlSize(.large).offset(y:70).allowsHitTesting(false) }
+                if ahead.waiting || ahead.fetching { AheadNote(ahead:ahead) { ahead.go(engine) }.offset(y:90) }
+                else if engine.buffering { ProgressView().controlSize(.large).offset(y:70).allowsHitTesting(false) }
                 if engine.boosted || !feedback.isEmpty {
                     Text(engine.boosted ? "2×" : feedback).font(.headline).padding(.horizontal,16).padding(.vertical,10)
                         .background(Look.surface.opacity(0.9),in:Capsule()).offset(y:-90).allowsHitTesting(false)
@@ -69,6 +71,7 @@ struct PlayerScreen:View {
         .overlay(alignment:.top) {
             VStack(spacing:12) {
                 toolbar
+                if showing, engine.ready, floating.step != .on, let news { news.allowsHitTesting(false) }
                 if !notice.isEmpty { Text(notice).font(.subheadline).padding(.horizontal,16).padding(.vertical,10).background(Look.surface.opacity(0.9),in:Capsule()).padding(.horizontal,20).allowsHitTesting(false).accessibilityIdentifier("notice") }
             }
         }
@@ -81,16 +84,18 @@ struct PlayerScreen:View {
             reveal()
             if engine.ready { store.started(item,engine.position,engine.duration) }
             // A second reader costs data, so on cellular only a kept copy has pictures
-            let shows = engine.ready && !item.live && (stream?.url.isFileURL == true || !store.cellular)
+            let shows = engine.ready && !item.live && stream?.filling != true && (stream?.url.isFileURL == true || !store.cellular)
             peek.ready(shows ? stream : nil,engine.duration)
         }
         .onChange(of:engine.playing) { floating.follow(); reveal(); UIApplication.shared.isIdleTimerDisabled = engine.playing }
         .onChange(of:dragging) { reveal() }
         .onChange(of:panel) { engine.hold(false); reveal() }
         .onChange(of:phase) {
-            if phase == .active { floating.wake() }
+            if phase == .active { floating.wake(); if stream?.filling == true { Task { _ = await Transfers.shared.watch(item.video) } } }
             else { engine.hold(false); if floating.step == .off { engine.pause(true) }; remember(leaving:true) }
+            if phase == .background && floating.step == .off { Transfers.shared.leave() }
         }
+        .onChange(of:floating.step) { if phase == .background && floating.step == .off { Transfers.shared.leave() } }
         .onChange(of:engine.position) { floating.follow() }
         .onChange(of:engine.failure) { floating.close(); tryNext() }
         .task(id:feedbackID) { do { try await Task.sleep(for:.milliseconds(800)); feedback = "" } catch {} }
@@ -100,6 +105,7 @@ struct PlayerScreen:View {
         .onDisappear {
             remember(leaving:true)
             UIApplication.shared.isIdleTimerDisabled = false
+            Transfers.shared.leave()
             store.downloads.playing = nil
             floating.close()
             engine.close()
@@ -113,6 +119,13 @@ struct PlayerScreen:View {
     // MARK: Flow
     private func begin() async {
         nothing = false
+        ahead.follow(nil)
+        // A download on its way plays from what is here already
+        if item.streams.isEmpty, store.coming(item.video) {
+            store.downloads.playing = item.video
+            if let here = await store.downloads.watchable(item.video) { item.streams = [here] }
+            guard !Task.isCancelled else { return }
+        }
         if item.streams.isEmpty {
             await finder.find(item.movie,item.episode,store.account.sources,store.purpose)
             guard !Task.isCancelled else { return }
@@ -122,7 +135,8 @@ struct PlayerScreen:View {
         store.downloads.playing = item.video
         let spot = store.spot(item.movie,item.video)
         engine.title = item.movie.id
-        await engine.start(stream,at:attempt.start ?? (spot?.position ?? 0)/1000,paused:false) { accept($0,stream) }
+        if stream.filling { ahead.follow(Transfers.shared.part(named:stream.url.lastPathComponent)) }
+        await engine.start(stream,at:attempt.start ?? (spot?.position ?? 0)/1000,paused:stream.filling) { accept($0,stream) }
     }
     /// The file's own tracks decide. One without the wanted language gives way to the next that may have it.
     private func accept(_ tracks:[Track],_ stream:Stream) -> Bool {
@@ -156,7 +170,9 @@ struct PlayerScreen:View {
     private func again() {
         let spot = engine.position > 0 ? engine.position : nil
         engine.reset()
-        attempt = Try(video:item.video,index:attempt.index,again:attempt.again+1,start:spot,settled:true)
+        // A download may be whole by now, or have failed
+        if stream?.filling == true || (!item.chosen && store.downloads.item(item.video) != nil) { item.streams = store.local(item.video).map { [$0] } ?? [] }
+        attempt = Try(video:item.video,index:item.streams.isEmpty ? 0 : attempt.index,again:attempt.again+1,start:spot,settled:true)
     }
     private func open(_ episode:Episode) {
         remember(leaving:true)
@@ -177,6 +193,7 @@ struct PlayerScreen:View {
         var ticks = 0
         while !Task.isCancelled {
             do { try await Task.sleep(for:.milliseconds(300)) } catch { return }
+            ahead.look(engine)
             if visible && !dragging && !engine.boosted && panel == nil && engine.playing && Date() > hideAfter { visible = false }
             ticks += 1
             // The spot survives a crash or a dead battery
@@ -211,7 +228,7 @@ struct PlayerScreen:View {
             Art(address:item.episode?.thumbnail ?? item.movie.background,pixels:1400).opacity(0.35).ignoresSafeArea()
             VStack(spacing:14) {
                 ProgressView().controlSize(.large)
-                Text(item.streams.isEmpty ? "Finding the best source for this \(Screen.here.name)" : "Opening").font(.subheadline)
+                Text(ahead.active || store.coming(item.video) && !item.chosen ? "Opening your download" : item.streams.isEmpty ? "Finding the best source for this \(Screen.here.name)" : "Opening").font(.subheadline)
             }
         }
     }
@@ -260,6 +277,16 @@ struct PlayerScreen:View {
             }
         }.padding(.horizontal,16).padding(.top,inset)
     }
+    /// What goes on with the download being watched
+    private var news:AnyView? {
+        func pill(_ text:String,_ icon:String) -> AnyView {
+            AnyView(Label(text,systemImage:icon).font(.footnote.weight(.semibold)).padding(.horizontal,14).frame(minHeight:34).background(Look.surface.opacity(0.9),in:Capsule()).accessibilityIdentifier("news"))
+        }
+        guard let kept = store.downloads.item(item.video), !item.chosen, !kept.ready else { return nil }
+        if kept.file != nil { return kept.goal == nil ? nil : pill("Shrinking goes on after you watch","bolt.fill") }
+        if stream?.filling == true { return pill("Downloading · \(Int(ahead.share*100))%","arrow.down.to.line") }
+        return kept.parts == false ? pill("Streaming while it downloads","arrow.down.to.line") : nil
+    }
     private var controls:some View {
         ZStack {
             LinearGradient(colors:[.black.opacity(0.75),.clear,.clear,.black.opacity(0.8)],startPoint:.top,endPoint:.bottom)
@@ -267,7 +294,7 @@ struct PlayerScreen:View {
             VStack {
                 Spacer()
                 if item.live { Label("Live",systemImage:"circle.fill").font(.footnote.bold()).foregroundStyle(Look.down).frame(height:64) }
-                else if engine.seekable { TravelBar(engine:engine,dragging:$dragging,peek:peek) }
+                else if engine.seekable { TravelBar(engine:engine,dragging:$dragging,peek:peek,ahead:ahead) }
                 else { Text("This source can’t be scrubbed").font(.footnote).foregroundStyle(Look.muted).frame(height:50) }
                 if Turning.possible {
                     HStack { Spacer(); round(height == .compact ? "Turn upright" : "Turn sideways","rotate.right") { Turning.turn(to:height == .compact ? .portrait : Turning.sideways) }.accessibilityIdentifier("turn") }

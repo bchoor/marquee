@@ -9,6 +9,8 @@ import Libswresample
 /// Makes a smaller copy of a file on this device. The picture goes through the video chip both ways, whatever the container.
 enum Shrinker {
     struct Goal:Sendable { let gigabytesAnHour:Double }
+    /// How far over the goal a file may be before shrinking it is worth the battery and the lost detail
+    static let slack = 1.2
     enum Failure:Error { case cancelled, unsupported, broken(Int32) }
 
     private static let again = -EAGAIN, ended:Int32 = -541478725 // AVERROR_EOF
@@ -16,6 +18,17 @@ enum Shrinker {
     @discardableResult private static func check(_ code:Int32) throws -> Int32 {
         guard code >= 0 else { throw Failure.broken(code) }
         return code
+    }
+
+    /// Whether a file takes more space an hour than the goal allows. Blocks; yes when its length can't be read.
+    static func over(_ file:URL,_ gigabytesAnHour:Double) -> Bool {
+        var opened:UnsafeMutablePointer<AVFormatContext>?
+        guard avformat_open_input(&opened,file.path,nil,nil) >= 0 else { return true }
+        defer { avformat_close_input(&opened) }
+        guard let input = opened, avformat_find_stream_info(input,nil) >= 0, input.pointee.duration > 0,
+              let bytes = (try? file.resourceValues(forKeys:[.fileSizeKey]))?.fileSize else { return true }
+        let hours = Double(input.pointee.duration)/Double(AV_TIME_BASE)/3600
+        return Double(bytes)/1e9/hours > gigabytesAnHour*slack
     }
 
     /// Blocks until done. `step` gets the part done and says whether to go on.
@@ -35,12 +48,14 @@ enum Shrinker {
         let sounds = pickSounds(input,index)
         var budget = goal.gigabytesAnHour*8e9/3600
         var lanes = [Int32:Lane]()
+        // The picture needs most of it, so the sound gets a quarter at most
+        let most = Int64(budget/4/Double(max(1,sounds.count)))
         for one in sounds {
-            let lane = try Sound(input.pointee.streams[Int(one)]!,output)
+            let lane = try Sound(input.pointee.streams[Int(one)]!,output,most:most)
             budget -= Double(lane.rate)
             lanes[one] = lane
         }
-        let picture = try Picture(film,input,output,rate:Int64(max(700_000,budget)))
+        let picture = try Picture(film,input,output,rate:Int64(max(500_000,budget)))
         lanes[index] = picture
         for i in 0..<Int32(input.pointee.nb_streams) where input.pointee.streams[Int(i)]!.pointee.codecpar.pointee.codec_type == AVMEDIA_TYPE_SUBTITLE {
             lanes[i] = try Copy(input.pointee.streams[Int(i)]!,output)
@@ -200,7 +215,9 @@ enum Shrinker {
             try check(avcodec_open2(decoder,decoder.pointee.codec,nil))
 
             let encoder = try maker("hevc_videotoolbox")
-            let scale = min(1,1920/Double(par.pointee.width),1080/Double(par.pointee.height))
+            // With few bits to go round, fewer pixels look better than smeared ones
+            let box = rate < 1_500_000 ? (1280.0,720.0) : (1920.0,1080.0)
+            let scale = min(1,box.0/Double(par.pointee.width),box.1/Double(par.pointee.height))
             encoder.pointee.width = Int32(Double(par.pointee.width)*scale/2)*2
             encoder.pointee.height = Int32(Double(par.pointee.height)*scale/2)*2
             encoder.pointee.sample_aspect_ratio = par.pointee.sample_aspect_ratio
@@ -250,11 +267,15 @@ enum Shrinker {
         private var line:OpaquePointer?
         private var clock:Int64 = 0
         private var began = false
-        override init(_ from:UnsafeMutablePointer<AVStream>,_ output:UnsafeMutablePointer<AVFormatContext>) throws {
-            let par = from.pointee.codecpar!
-            copies = [AV_CODEC_ID_AAC,AV_CODEC_ID_AC3,AV_CODEC_ID_EAC3,AV_CODEC_ID_OPUS,AV_CODEC_ID_MP3].contains(par.pointee.codec_id) && par.pointee.bit_rate <= 450_000
-            let wide = par.pointee.ch_layout.nb_channels > 2
-            rate = copies ? max(par.pointee.bit_rate,128_000) : wide ? 320_000 : 160_000
+        init(_ from:UnsafeMutablePointer<AVStream>,_ output:UnsafeMutablePointer<AVFormatContext>,most:Int64) throws {
+            let par = from.pointee.codecpar!, dolby = [AV_CODEC_ID_AC3,AV_CODEC_ID_EAC3].contains(par.pointee.codec_id)
+            let surround = par.pointee.ch_layout.nb_channels > 2
+            // A track that doesn't say what it takes is reckoned at what its kind usually does
+            let takes = par.pointee.bit_rate > 0 ? par.pointee.bit_rate : surround ? (dolby ? 640_000 : 384_000) : (dolby ? 224_000 : 128_000)
+            copies = (dolby || [AV_CODEC_ID_AAC,AV_CODEC_ID_OPUS,AV_CODEC_ID_MP3].contains(par.pointee.codec_id)) && takes <= max(128_000,min(450_000,most))
+            // Six channels need room to sound better than two
+            let wide = surround && most >= 192_000
+            rate = copies ? takes : max(96_000,min(most,wide ? 320_000 : 160_000))
             try super.init(from,output)
             if copies {
                 try check(avcodec_parameters_copy(to.pointee.codecpar,par))

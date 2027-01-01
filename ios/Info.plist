@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
-	<array><string>$(PRODUCT_BUNDLE_IDENTIFIER).shrink.*</string></array>
+	<array><string>$(PRODUCT_BUNDLE_IDENTIFIER).work.*</string></array>
 	<key>TraktClientID</key>
 	<string>$(MARQUEE_TRAKT_ID)</string>
 	<key>UIBackgroundModes</key>

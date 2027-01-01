@@ -123,7 +123,7 @@ private struct Languages:View {
                     language("Audio",$audio,"This \(Screen.here.name)’s · \(Tongue.name(Tongue.home))")
                     language("Subtitles",$captions,"Same as audio")
                     Picker("Show subtitles",selection:$show) {
-                        Text("When the audio is another language").tag(Tongue.Captions.auto.rawValue)
+                        Text("For other languages").tag(Tongue.Captions.auto.rawValue)
                         Text("Always").tag(Tongue.Captions.always.rawValue)
                         Text("Off").tag(Tongue.Captions.off.rawValue)
                     }
