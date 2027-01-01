@@ -46,13 +46,14 @@ struct PlayerScreen:View {
     init(first:PlayItem) {
         self.first = first
         _item = State(initialValue:first)
-        // A live channel starts on the best source the checks already know
+        _attempt = State(initialValue:Try(video:first.video,index:Self.start(first)))
+    }
+    /// A live channel starts on the best source the checks already know
+    private static func start(_ item:PlayItem) -> Int {
+        guard item.live else { return 0 }
         let known = LiveChecks()
-        let start = first.live ? first.streams.indices.max { a,b in
-            let x = Self.rank(first.streams[a],known.result(first.streams[a].url),a), y = Self.rank(first.streams[b],known.result(first.streams[b].url),b)
-            return x < y
-        } ?? 0 : 0
-        _attempt = State(initialValue:Try(video:first.video,index:start))
+        let ranks = item.streams.indices.map { rank(item.streams[$0],known.result(item.streams[$0].url),$0) }
+        return item.streams.indices.max { ranks[$0] < ranks[$1] } ?? 0
     }
     /// Best first: one that answers, in your language, fast enough, then the biggest picture. Equals keep the list's order.
     private static func rank(_ source:Stream,_ found:LiveProbe.Result?,_ index:Int,playing:(lines:Int,spoken:String?)? = nil) -> (Int,Int,Int,Int,Int) {
@@ -84,7 +85,7 @@ struct PlayerScreen:View {
             VStack(spacing:0) {
                 stage.frame(maxWidth:.infinity).frame(height:filled ? nil : min(box.size.width*9/16,box.size.height*0.6)).zIndex(1)
                 if !filled, item.live {
-                    LiveBeneath(item:item,index:order.firstIndex(of:attempt.index) ?? 0,sources:faces,pick:{ choose(order[$0]) }) { other in floating.close(); engine.reset(); chosen = false; moved = false; dead = []; item = other; attempt = Try(video:other.video) }.equatable()
+                    beneath(order)
                 } else if !filled {
                     Beneath(item:item,stream:stream,open:open) { change(to:$0) } leave: { movie in store.page = .home; store.asked = movie; dismiss() }.equatable()
                 }
@@ -133,6 +134,12 @@ struct PlayerScreen:View {
             try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
             if !item.live { Task { await store.loadResumes(); await store.refresh() } }
         }
+    }
+
+    private func beneath(_ order:[Int]) -> some View {
+        LiveBeneath(item:item,index:order.firstIndex(of:attempt.index) ?? 0,sources:faces(order),pick:{ choose(order[$0]) }) { other in
+            floating.close(); engine.reset(); chosen = false; moved = false; dead = []; item = other; attempt = Try(video:other.video,index:Self.start(other))
+        }.equatable()
     }
 
     private var stage:some View {
@@ -188,7 +195,7 @@ struct PlayerScreen:View {
         let spot = store.spot(item.movie,item.video)
         engine.title = item.movie.id
         if stream.filling { ahead.follow(Transfers.shared.part(named:stream.url.lastPathComponent)) }
-        await engine.start(stream,at:attempt.start ?? (spot?.position ?? 0)/1000,paused:stream.filling) { accept($0,stream) }
+        await engine.start(stream,at:attempt.start ?? (spot?.position ?? 0)/1000,paused:stream.filling,live:item.live) { accept($0,stream) }
     }
     /// The file's own tracks decide. One without the wanted language gives way to the next that may have it.
     private func accept(_ tracks:[Track],_ stream:Stream) -> Bool {
@@ -237,8 +244,9 @@ struct PlayerScreen:View {
     private func nextChannelSource() {
         guard engine.failure != nil, item.streams.count > 1 else { return }
         dead.insert(attempt.index)
+        let order = self.order
         guard let next = order.first(where:{ !dead.contains($0) }) else { return }
-        notice = "Trying source \((order.firstIndex(of:next) ?? 0)+1) of \(item.streams.count)"
+        notice = "Trying another source"
         tune(next)
     }
     /// The other sources are checked one at a time while this one plays well, or at once while the list is open.
@@ -305,14 +313,17 @@ struct PlayerScreen:View {
         let all = order
         return all.firstIndex(of:attempt.index).flatMap { $0+1 < all.count ? all[$0+1] : nil }
     }
-    private var faces:[SourceFace] { order.enumerated().map { face($1,at:$0) } }
+    private func faces(_ order:[Int]) -> [SourceFace] { order.enumerated().map { face($1,at:$0) } }
     private func face(_ index:Int,at place:Int) -> SourceFace {
         let on = index == attempt.index, line = sourceLine(index)
         return SourceFace(title:["Source \(place+1)",line].filter { !$0.isEmpty }.joined(separator:" · "),
                           note:on ? "Playing now" : place == 0 ? "Best picture" : "Backup",on:on)
     }
-    private func sourceRow(_ index:Int) -> some View {
-        let face = face(index,at:order.firstIndex(of:index) ?? index), on = face.on
+    private func sourceRows(_ order:[Int]) -> some View {
+        ForEach(Array(order.enumerated()),id:\.element) { sourceRow($1,at:$0) }
+    }
+    private func sourceRow(_ index:Int,at place:Int) -> some View {
+        let face = face(index,at:place), on = face.on
         return Button { if on { panel = nil } else { choose(index) } } label: {
             HStack {
                 VStack(alignment:.leading,spacing:3) {
@@ -323,7 +334,7 @@ struct PlayerScreen:View {
                 if on { Image(systemName:"checkmark").foregroundStyle(Look.accent) }
             }
         }
-        .foregroundStyle(Look.text).accessibilityIdentifier("source-\((order.firstIndex(of:index) ?? index)+1)")
+        .foregroundStyle(Look.text).accessibilityIdentifier("source-\(place+1)")
         .swipeActions { if !on { Button("Check again") { checks.forget(item.streams[index].url) }.tint(Look.accent) } }
     }
     private func offerCard(_ offer:LiveOffer) -> some View {
@@ -534,7 +545,7 @@ struct PlayerScreen:View {
                         }.listRowBackground(episode.id == item.episode?.id ? Look.raised : Look.surface)
                     }
                 case .sources:
-                    ForEach(order,id:\.self) { sourceRow($0) }
+                    sourceRows(order)
                 case .stats:
                     ForEach(Self.fields,id:\.0) { key,name in LabeledContent(name,value:engine.metrics[key] ?? "Unknown") }
                     LabeledContent("Stalls",value:String(engine.stalls))

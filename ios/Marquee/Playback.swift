@@ -227,6 +227,7 @@ final class Wire:@unchecked Sendable {
     private let vitals = ["playlist-count","duration","seekable","time-pos","seeking","paused-for-cache","pause","eof-reached","vo-configured"]
     enum Failure:Error { case trust,setup,unsupported,stalled,decode,seek }
 
+    private var live = false
     func value(_ key:String) -> String { seen[key] ?? "unknown" }
     func set(_ key:String,_ value:String) {
         guard let wire else { return }
@@ -376,17 +377,20 @@ final class Wire:@unchecked Sendable {
             if abs(position-current) > 0.01 { lastProgress = now }
             position = current
         }
+        // A live channel never ends, so reaching the end means the source died
+        if live && ready && value("eof-reached") == "yes" { throw Failure.stalled }
         if !playing { lastProgress = now }
         if ready && now.timeIntervalSince(lastProgress) > 45*patience { throw Failure.stalled }
     }
 
     /// `accept` sees the tracks before anything is heard. When it says no, nothing plays.
-    func start(_ stream:Stream,at offset:Double,paused:Bool,accept:([Track]) -> Bool = { _ in true }) async {
+    func start(_ stream:Stream,at offset:Double,paused:Bool,live:Bool = false,accept:([Track]) -> Bool = { _ in true }) async {
         failure = nil
         httpStatus = nil
         certificateRejected = false
         errorCode = nil
         patience = stream.filling ? 4 : 1
+        self.live = live
         let audio = AVAudioSession.sharedInstance()
         do {
             try audio.setCategory(.playback,mode:.moviePlayback)
