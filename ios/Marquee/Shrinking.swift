@@ -32,6 +32,11 @@ import UIKit
         if [.charging,.full].contains(device.batteryState) || device.batteryLevel < 0 { return true }
         return device.batteryLevel > 0.2 && !ProcessInfo.processInfo.isLowPowerModeEnabled
     }
+    /// For the log: how the device is powered
+    static var supply:String {
+        let device = UIDevice.current
+        return "battery \(Int(device.batteryLevel*100))%\([.charging,.full].contains(device.batteryState) ? " charging" : "")\(ProcessInfo.processInfo.isLowPowerModeEnabled ? " low power mode" : "")"
+    }
     nonisolated static func part(_ id:String) -> String { Transfers.safe(id) + ".small.mkv" }
     func leave() { left = true }
     /// Pauses the run where it is, or lets it go on
@@ -112,8 +117,11 @@ enum Diary {
     }
     func finish() {
         if let asked, task == nil { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:asked) }
-        task?.progress.completedUnitCount = 1000
-        task?.setTaskCompleted(success:true)
+        if let task {
+            task.progress.completedUnitCount = 1000
+            // The app may be put to sleep the moment this ends, so what it has to write comes first
+            Transfers.shared.settle { task.setTaskCompleted(success:true) }
+        }
         task = nil; asked = nil
     }
     private func begin() {

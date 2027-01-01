@@ -30,6 +30,12 @@ struct Download:Codable,Identifiable,Equatable {
     var shrunk:Double?
     /// What shrinking did
     var note:String?
+    /// Its smaller copy takes its place
+    mutating func shrank(_ file:String,_ size:Int64,_ battery:Int? = nil) {
+        note = "Shrunk from " + gigabytes(bytes) + (battery.map { ", used \($0)% battery" } ?? "")
+        self.file = file; bytes = size; received = size
+        state = .ready; goal = nil
+    }
     /// How far the step it is in has come
     var part:Double { state == .shrinking || file != nil ? shrunk ?? 0 : bytes > 0 ? Double(received)/Double(bytes) : 0 }
     /// How far the whole job has come, downloading and making it smaller together. It never goes back.
@@ -46,6 +52,17 @@ struct Download:Codable,Identifiable,Equatable {
     }
     var film:Bool { episode == nil }
     var name:String { episode.map { movie.name + " · " + $0.code } ?? movie.name }
+}
+
+/// What Marquee's files take on the device right now
+struct Room:Equatable {
+    /// Ready to watch
+    var ready:Int64 = 0
+    /// What will stay, as far as it is here: a download, or the small copy being made
+    var growing:Int64 = 0
+    /// Big files that go once their small copy is whole
+    var passing:Int64 = 0
+    var all:Int64 { ready + growing + passing }
 }
 
 struct KeepRules:Codable,Equatable {
@@ -124,10 +141,32 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         await withCheckedContinuation { done in
             files.async {
                 let kept = (try? Data(contentsOf:self.list)).flatMap { try? JSONDecoder().decode([Download].self,from:$0) } ?? []
-                done.resume(returning:kept)
+                let now = self.mend(kept)
+                if now != kept { self.write(now) }
+                done.resume(returning:now)
             }
         }
     }
+    /// Brings the list in line with the files, should the app have been ended between the two
+    private func mend(_ items:[Download]) -> [Download] {
+        let here = Set((try? FileManager.default.contentsOfDirectory(atPath:Self.folder.path)) ?? [])
+        return items.map { item in
+            var item = item
+            let small = ShrinkDesk.part(item.id)
+            // The full file goes only once its smaller copy is whole
+            if item.state == .shrinking, let file = item.file, !here.contains(file), here.contains(small),
+               let bytes = (try? Self.folder.appending(path:small).resourceValues(forKeys:[.fileSizeKey]))?.fileSize {
+                Diary.note("list: took the finished smaller copy")
+                item.shrank(small,Int64(bytes))
+            }
+            if item.ready, item.file == small {
+                for name in here where name.hasPrefix(Self.safe(item.id) + ".") && name != small { try? FileManager.default.removeItem(at:Self.folder.appending(path:name)) }
+            }
+            return item
+        }
+    }
+    /// Calls back once all that was asked of the disk so far is done
+    func settle(_ then:@escaping @MainActor () -> Void) { files.async { Task { @MainActor in then() } } }
     func write(_ items:[Download]) {
         files.async {
             guard let data = try? JSONEncoder().encode(items) else { return }
@@ -139,6 +178,15 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         files.async {
             for name in (try? FileManager.default.contentsOfDirectory(atPath:Self.folder.path)) ?? [] where name.hasPrefix(Self.safe(id) + ".small.") {
                 try? FileManager.default.removeItem(at:Self.folder.appending(path:name))
+            }
+        }
+    }
+    /// Every file here, and its size
+    func sizes() async -> [String:Int64] {
+        await withCheckedContinuation { done in
+            files.async {
+                let all = (try? FileManager.default.contentsOfDirectory(at:Self.folder,includingPropertiesForKeys:[.fileSizeKey])) ?? []
+                done.resume(returning:Dictionary(all.map { ($0.lastPathComponent,Int64((try? $0.resourceValues(forKeys:[.fileSizeKey]))?.fileSize ?? 0)) },uniquingKeysWith:{ $1 }))
             }
         }
     }
@@ -451,7 +499,9 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
     var ready:[Download] { items.filter(\.ready) }
     var coming:[Download] { items.filter { !$0.ready } }
     var used:Int64 { ready.reduce(0) { $0 + $1.bytes } }
-    var onTheWay:Int64 { coming.reduce(0) { $0 + max($1.bytes,$1.received) } }
+    /// What those on their way need at most: a file that gets smaller stands beside its copy until that is whole
+    var onTheWay:Int64 { coming.reduce(0) { $0 + max($1.bytes,$1.received) + ($1.shrinks ? aim($1) ?? 0 : 0) } }
+    private(set) var room = Room()
     var limit:Int64 { Int64(rules.limit)*1_000_000_000 }
     func item(_ id:String) -> Download? { items.first { $0.id == id } }
     func file(_ id:String) -> URL? {
@@ -471,6 +521,19 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         tidy()
         shrink()
         for await event in Transfers.shared.events { take(event) }
+    }
+    /// Weighs what is on the device, file by file
+    func weigh() async {
+        let sizes = await Transfers.shared.sizes()
+        var now = Room()
+        for item in items {
+            let start = Transfers.safe(item.id) + ".small."
+            let copy = sizes.reduce(0) { $1.key.hasPrefix(start) && $1.key != item.file ? $0 + $1.value : $0 }
+            let file = item.file.flatMap { sizes[$0] } ?? (item.ready ? item.bytes : item.received)
+            if item.ready { now.ready += file } else if item.shrinks { now.passing += file } else { now.growing += file }
+            now.growing += copy
+        }
+        if now != room { room = now }
     }
     private func change(_ id:String,save:Bool = true,_ edit:(inout Download) -> Void) {
         guard let i = items.firstIndex(where:{ $0.id == id }) else { return }
@@ -541,7 +604,7 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
             if time.timeIntervalSince(run.noted) > 60 {
                 work?.noted = time
                 UserDefaults.standard.set(paces,forKey:"shrink.paces")
-                Diary.note("smaller: \(Int(now.at/60)) of \(Int(now.total/60)) min, \(Int(run.fps ?? 0)) fps, \(String(format:"%.1f",quick))x, heat \(ProcessInfo.processInfo.thermalState.rawValue), seconds reading \(Int(now.spent.reading)) decoding \(Int(now.spent.decoding)) encoding \(Int(now.spent.encoding)) sound \(Int(now.spent.sound)), app \(UIApplication.shared.applicationState == .background ? "away" : "open")")
+                Diary.note("smaller: \(Int(now.at/60)) of \(Int(now.total/60)) min, \(Int(run.fps ?? 0)) fps, \(String(format:"%.1f",quick))x, heat \(ProcessInfo.processInfo.thermalState.rawValue), seconds reading \(Int(now.spent.reading)) decoding \(Int(now.spent.decoding)) encoding \(Int(now.spent.encoding)) sound \(Int(now.spent.sound)) waiting \(Int(now.spent.waiting)), \(ShrinkDesk.supply), app \(UIApplication.shared.applicationState == .background ? "away" : "open")")
             }
         }
         // Kept now and then, so that the bar stands where it was after a restart
@@ -628,7 +691,9 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         if let old = item(id), old.ready || old.state == .running || old.state == .shrinking { return true }
         remove(id)
         let bytes = stream.byteCount ?? 0
-        guard makeRoom(bytes) else {
+        // While it gets smaller, both files are here
+        let small = whole ? 0 : movie.minutes.map { Int64(rate*Double($0)/60*1e9) } ?? 0
+        guard makeRoom(Double(bytes) > Double(small)*Shrinker.slack ? bytes + small : bytes) else {
             problem = "\(gigabytes(bytes)) doesn’t fit in the \(rules.limit) GB Marquee may use on this \(Screen.here.name). Raise the limit or remove something you kept."
             return false
         }
@@ -716,9 +781,11 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
     }
     /// Takes the next copy that is waiting to be made smaller. With the live view up it may begin while the app is away.
     private func shrink() {
+        // Asking about power can call this again, so it comes before the check that nothing runs
+        let power = ShrinkDesk.power
         guard loaded, !barred, desk.current == nil, UIApplication.shared.applicationState != .background || card.stands,
               let item = items.last(where:{ $0.state == .shrinking && !measuring.contains($0.id) && done[$0.id] == nil }), let goal = item.goal else { return }
-        resting = !ShrinkDesk.power
+        resting = !power
         guard !resting else { return }
         let id = item.id
         work = Work(id:id)
@@ -767,14 +834,9 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
             Diary.note("smaller: done, \(gigabytes(copy.bytes)), battery \(copy.battery.map(String.init) ?? "?")%")
             guard let old = item(id) else { Transfers.shared.delete([copy.file]); return }
             let worth = copy.bytes < old.bytes
+            // The list first: a file that it still names must be there
+            change(id) { if worth { $0.shrank(copy.file,copy.bytes,copy.battery) } else { $0.state = .ready; $0.goal = nil } }
             Transfers.shared.delete([worth ? old.file : copy.file].compactMap { $0 })
-            change(id) {
-                $0.state = .ready
-                $0.goal = nil
-                guard worth else { return }
-                $0.note = "Shrunk from " + gigabytes(old.bytes) + (copy.battery.map { ", used \($0)% battery" } ?? "")
-                $0.file = copy.file; $0.bytes = copy.bytes; $0.received = copy.bytes
-            }
         case .stopped: break
         case .failed:
             // Leaving the app can end it; that is no fault of the file

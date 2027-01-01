@@ -14,8 +14,8 @@ enum Shrinker {
     enum Failure:Error { case cancelled, unsupported, changed, broken(Int32) }
     /// How far it is, in seconds of the film, and how many pictures this run has made
     struct Step:Sendable { let at,total:Double; let frames:Int; var spent = Spent() }
-    /// Seconds each part of the work has taken, which shows what holds it up
-    struct Spent:Sendable { var reading = 0.0, decoding = 0.0, encoding = 0.0, sound = 0.0 }
+    /// Seconds each part of the work has taken, which shows what holds it up. Sound runs beside the rest, and `waiting` is how long the rest stood still for it.
+    struct Spent:Sendable { var reading = 0.0, decoding = 0.0, encoding = 0.0, sound = 0.0, waiting = 0.0 }
 
     private static let again = -EAGAIN, ended:Int32 = -541478725 // AVERROR_EOF
     private static let none = Int64.min // AV_NOPTS_VALUE
@@ -95,6 +95,9 @@ enum Shrinker {
             avformat_seek_file(input,index,Int64.min,time,time,0)
         }
 
+        // Sound that is made anew is work for the processor, so it goes on beside the picture, each track by itself
+        let sides = lanes.filter { ($0.value as? Sound)?.copies == false }.mapValues { Side($0) }
+        defer { for side in sides.values { side.stop() } }
         var packet = av_packet_alloc()
         defer { av_packet_free(&packet) }
         let length = Double(input.pointee.duration)/Double(AV_TIME_BASE)
@@ -113,13 +116,17 @@ enum Shrinker {
                 told = Date()
                 let time = Double(packet!.pointee.pts)*av_q2d(film.pointee.time_base)
                 spent.decoding = picture.decoding; spent.encoding = picture.encoding
+                spent.sound = sides.values.map(\.busy).max() ?? 0
                 guard step(.init(at:max(0,time),total:length,frames:picture.count,spent:spent)) else { throw Failure.cancelled }
             }
-            let start = now()
-            try lane.take(packet)
-            if i != index { spent.sound += now()-start }
+            if let side = sides[i] {
+                let start = now()
+                try side.take(packet!)
+                spent.waiting += now()-start
+            } else { try lane.take(packet) }
         }
-        for lane in lanes.values { try lane.take(nil) }
+        for (i,lane) in lanes where sides[i] == nil { try lane.take(nil) }
+        for side in sides.values { try side.finish() }
         try check(av_write_trailer(output))
         guard picture.count > 0 else { throw Failure.unsupported }
         _ = step(.init(at:length,total:length,frames:picture.count,spent:spent))
@@ -253,6 +260,76 @@ enum Shrinker {
     }
 
     // MARK: One stream each
+    /// Gives a stream a thread of its own. It may fall a few seconds behind, no more, so that the streams stay side by side in the file.
+    private final class Side:@unchecked Sendable {
+        private let lane:Lane
+        private let lock = NSCondition()
+        private var waiting = [(packet:UnsafeMutablePointer<AVPacket>,at:Double)]()
+        private var last = false, over = false, gone = false
+        private var fault:Error?
+        private var took = 0.0
+        private let most = 3.0
+        var busy:Double { lock.withLock { took } }
+        init(_ lane:Lane) {
+            self.lane = lane
+            let thread = Thread { self.work() }
+            thread.qualityOfService = .userInitiated
+            thread.stackSize = 1 << 20
+            thread.start()
+        }
+        func take(_ packet:UnsafeMutablePointer<AVPacket>) throws {
+            let time = packet.pointee.pts != none ? Double(packet.pointee.pts)*av_q2d(lane.from.pointee.time_base) : nil
+            guard let copy = av_packet_clone(packet) else { throw Failure.unsupported }
+            lock.lock()
+            defer { lock.unlock() }
+            let at = time ?? waiting.last?.at ?? 0
+            while fault == nil, let first = waiting.first, at-first.at > most { lock.wait() }
+            if let fault { var copy:UnsafeMutablePointer<AVPacket>? = copy; av_packet_free(&copy); throw fault }
+            waiting.append((copy,at))
+            lock.broadcast()
+        }
+        /// Waits until all of it is written
+        func finish() throws {
+            lock.lock()
+            defer { lock.unlock() }
+            last = true
+            lock.broadcast()
+            while !gone { lock.wait() }
+            if let fault { throw fault }
+        }
+        /// Ends it where it is. Nothing of it runs after this.
+        func stop() {
+            lock.lock()
+            defer { lock.unlock() }
+            over = true
+            lock.broadcast()
+            while !gone { lock.wait() }
+            for one in waiting { var packet:UnsafeMutablePointer<AVPacket>? = one.packet; av_packet_free(&packet) }
+            waiting = []
+        }
+        private func work() {
+            lock.lock()
+            while !over, fault == nil {
+                guard !waiting.isEmpty || last else { lock.wait(); continue }
+                var packet = waiting.isEmpty ? nil : waiting.removeFirst().packet
+                let end = packet == nil
+                lock.broadcast()
+                lock.unlock()
+                let start = now()
+                var bad:Error?
+                do { try lane.take(packet) } catch { bad = error }
+                av_packet_free(&packet)
+                lock.lock()
+                took += now()-start
+                fault = bad
+                if end { break }
+            }
+            gone = true
+            lock.broadcast()
+            lock.unlock()
+        }
+    }
+    private static let writing = NSLock()
     private class Lane {
         let from:UnsafeMutablePointer<AVStream>
         let to:UnsafeMutablePointer<AVStream>
@@ -274,7 +351,7 @@ enum Shrinker {
             packet.pointee.stream_index = to.pointee.index
             packet.pointee.pos = -1
             if begins != Int64.min, packet.pointee.pts != none, av_rescale_q(packet.pointee.pts,to.pointee.time_base,Piece.clock) < begins { return }
-            try check(av_interleaved_write_frame(output,packet))
+            try writing.withLock { _ = try check(av_interleaved_write_frame(output,packet)) }
         }
     }
     private class Copy:Lane {
@@ -384,7 +461,7 @@ enum Shrinker {
             av_dict_set(&options,"allow_sw","1",0)
             #endif
             defer { av_dict_free(&options) }
-            try check(avcodec_open2(encoder,encoder.pointee.codec,&options))
+            try check(avcodec_open2(encoder,encoder.pointee.codec,nil))
             try check(avcodec_parameters_from_context(to.pointee.codecpar,encoder))
             to.pointee.time_base = encoder.pointee.time_base
             to.pointee.avg_frame_rate = encoder.pointee.framerate
@@ -445,7 +522,7 @@ enum Shrinker {
     /// Light tracks are copied as they are; heavy ones become AAC
     private final class Sound:Remake {
         private(set) var rate:Int64
-        private let copies:Bool
+        let copies:Bool
         private var mixer:OpaquePointer?
         private var line:OpaquePointer?
         private var clock:Int64 = 0
