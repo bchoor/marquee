@@ -544,7 +544,7 @@ open class TitleActivity : PageActivity() {
         headBox.addView(headPic, match())
         headLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
         headText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        headText.addView(label("COLLECTION", 11f, Ui.PEACH, bold = true).apply { letterSpacing = 0.1f })
+        headText.addView(label("COLLECTION", 11f, Ui.PAPER, bold = true).apply { letterSpacing = 0.1f })
         val look = skin.title
         name = label("", look.collNameSp, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         headText.addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -722,17 +722,17 @@ open class TitleActivity : PageActivity() {
         val lib = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         libIcon = ImageView(this)
         lib.addView(libIcon, LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(7) })
-        libText = label("", 11f, Ui.WARN, bold = true)
+        libText = label("", 11f, Ui.ACCENT, bold = true)
         lib.addView(libText)
         libSub = label("", 11f, Ui.MUTED)
         lib.addView(libSub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(7) })
         libBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            progressTintList = android.content.res.ColorStateList.valueOf(Ui.WARN)
+            progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
             visibility = View.GONE
         }
         lib.addView(libBar, LinearLayout.LayoutParams(0, dp(3), 1f).apply { marginStart = dp(7) })
-        libPct = label("", 11f, Ui.WARN, bold = true).apply { visibility = View.GONE }
+        libPct = label("", 11f, Ui.ACCENT, bold = true).apply { visibility = View.GONE }
         lib.addView(libPct, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(7) })
         libBox.addView(lib, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         extras.addView(libBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
@@ -849,7 +849,7 @@ open class TitleActivity : PageActivity() {
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; visibility = View.INVISIBLE }
         slot.addView(logo, FrameLayout.LayoutParams(dp(look.logoW), dp(slotH), Gravity.BOTTOM or Gravity.START))
         info.addView(slot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(slotH)))
-        kicker = label("", 12f, Ui.PEACH, bold = true).apply { letterSpacing = 0.08f; visibility = if (mode == Mode.EPISODE) View.VISIBLE else View.GONE }
+        kicker = label("", 12f, Ui.PAPER, bold = true).apply { letterSpacing = 0.08f; visibility = if (mode == Mode.EPISODE) View.VISIBLE else View.GONE }
         info.addView(kicker, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         epTitle = label("", 20f, bold = true).apply { visibility = if (mode == Mode.EPISODE) View.VISIBLE else View.GONE }
         info.addView(epTitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
@@ -1066,7 +1066,7 @@ open class TitleActivity : PageActivity() {
             visibility = View.GONE
             addView(android.widget.ProgressBar(context).apply {
                 isIndeterminate = true
-                indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+                indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PAPER)
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
             addView(label("Searching your indexers…", 15f, Ui.TEXT).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
             addView(label("Each one is asked live, so this can take a minute", 12f, Ui.MUTED).apply { gravity = Gravity.CENTER })
@@ -1075,7 +1075,7 @@ open class TitleActivity : PageActivity() {
         // ...and once releases are listed, a thin moving bar along the top while the indexers are still out
         waitBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PAPER)
             visibility = View.GONE
         }
         viewport.addView(waitBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(4), Gravity.TOP))
@@ -2461,8 +2461,8 @@ open class TitleActivity : PageActivity() {
         val local = sources.firstOrNull { it.local }
         val state = when {
             dlPct >= 0 || dlLine.isNotEmpty() -> {
-                libIcon.setImageResource(R.drawable.ic_mq_download); libIcon.setColorFilter(Ui.WARN)
-                libText.setTextColor(Ui.WARN)
+                libIcon.setImageResource(R.drawable.ic_mq_download); libIcon.setColorFilter(Ui.ACCENT)
+                libText.setTextColor(Ui.ACCENT)
                 if (dlPct >= 0) {
                     libText.text = "Downloading to ${Emby.serverName}"
                     // the speed, time left and client, as the server measures them
@@ -2513,7 +2513,7 @@ open class TitleActivity : PageActivity() {
             append("  ·  $from  ·  $why")
             val b = length
             append("  ·  ▶ to change")
-            setSpan(ForegroundColorSpan(Ui.PEACH), b, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(Ui.PAPER), b, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 

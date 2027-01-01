@@ -28,7 +28,7 @@ log() { $A logcat -d -s MarqueeFocus:D MarqueeScrub:D | grep -E 'Marquee(Focus|S
 open() {
   $A shell am force-stop dev.icaruslab.marquee
   $A shell am start -n dev.icaruslab.marquee/dev.icaruslab.marquee.PlayerActivity \
-    --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
+    --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#F5B544\"}'" >/dev/null
   sleep 4
   $A logcat -c
 }

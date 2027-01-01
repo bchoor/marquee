@@ -5,7 +5,7 @@
         <item name="android:windowBackground">@color/mq_bg</item>
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowAnimationStyle">@null</item>
-        <item name="colorAccent">#FF8A3D</item>
+        <item name="colorAccent">#F5B544</item>
         <item name="android:windowSplashScreenBackground">@color/mq_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
     </style>

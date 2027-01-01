@@ -409,17 +409,17 @@ open class SettingsActivity : PageActivity() {
         box.addView(w, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
 
-    private fun valueText(text: String, color: Int = Ui.PEACH) = label(text, 13f, color, bold = true).apply {
+    private fun valueText(text: String, color: Int = Ui.PAPER) = label(text, 13f, color, bold = true).apply {
         setPadding(dp(12), dp(5), dp(12), dp(5))
         background = round(Ui.BG, 14, this@SettingsActivity)
     }
 
     private fun viewFor(r: Row): View = when (r) {
-        is Row.Head -> label(r.title.uppercase(), 11f, Ui.PEACH, bold = true).apply { letterSpacing = 0.08f; setPadding(dp(4), dp(12), 0, dp(6)) }
+        is Row.Head -> label(r.title.uppercase(), 11f, Ui.PAPER, bold = true).apply { letterSpacing = 0.08f; setPadding(dp(4), dp(12), 0, dp(6)) }
         is Row.Opt -> rowBox().apply {
             words(this, r.title, r.desc.ifEmpty { if (r.key == "buf_mb") capNote() else "" })
             val i = Prefs.choice(r.key, r.default).coerceIn(0, r.options.size - 1)
-            addView(valueText(r.options[i], if (r.key == "buf_mb" && Prefs.MEMORY_CAP[i] >= 256) Ui.WARN else Ui.PEACH))
+            addView(valueText(r.options[i], if (r.key == "buf_mb" && Prefs.MEMORY_CAP[i] >= 256) Ui.WARN else Ui.PAPER))
             addView(label("›", 18f, Ui.ACCENT, bold = true).apply { tag = "arrow"; setPadding(dp(8), 0, 0, 0) })
             setOnClickListener { pick(r) }
         }
@@ -452,7 +452,7 @@ open class SettingsActivity : PageActivity() {
             val rank = Prefs.addonOrder(Session.addons).indexOfFirst { it.id == a.id }
             val lifted = moving == a.id
             // the number: the add-on's place in the order (only add-ons that give sources have one)
-            addView(label(if (rank >= 0) "${rank + 1}" else "·", 12f, if (lifted) Ui.BG else Ui.PEACH, bold = true).apply {
+            addView(label(if (rank >= 0) "${rank + 1}" else "·", 12f, if (lifted) Ui.BG else Ui.PAPER, bold = true).apply {
                 tag = "num"
                 gravity = Gravity.CENTER
                 background = round(if (lifted) Ui.ACCENT else Ui.BG, 12, this@SettingsActivity)
@@ -468,7 +468,7 @@ open class SettingsActivity : PageActivity() {
         is Row.CatalogLine -> rowBox().apply {
             val lifted = movingRow == HomeCatalogs.key(r.catalog)
             val on = HomeCatalogs.on(r.catalog)
-            addView(label("${r.place + 1}", 12f, if (lifted) Ui.BG else Ui.PEACH, bold = true).apply {
+            addView(label("${r.place + 1}", 12f, if (lifted) Ui.BG else Ui.PAPER, bold = true).apply {
                 gravity = Gravity.CENTER
                 background = round(if (lifted) Ui.ACCENT else Ui.BG, 12, this@SettingsActivity)
             }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(NUM - 24) })

@@ -689,7 +689,7 @@ class PlayerActivity : AppCompatActivity() {
         subSource = dataSource
         overlay?.release()
         overlay = playerView.subtitleView?.let { SubOverlay(exo, it) { subtitleDelayMs + mainStartMs } }
-        val accent = try { Color.parseColor(stream.optString("accent")) } catch (err: Exception) { LogFile.failed("PlayerActivity.onCreate", err); Color.parseColor("#E50914") } // why: an unreadable value reads as the default
+        val accent = try { Color.parseColor(stream.optString("accent")) } catch (err: Exception) { LogFile.failed("PlayerActivity.onCreate", err); dev.icaruslab.marquee.marquee.Ui.ACCENT } // why: an unreadable value reads as the default
         zoom = dev.icaruslab.marquee.player.Framing(playerView)
         subtitlesOnScreen()
         val next = stream.optJSONObject("next")

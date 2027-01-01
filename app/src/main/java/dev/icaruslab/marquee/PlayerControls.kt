@@ -1062,10 +1062,10 @@ class PlayerControls(
             c?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
             else -> "SDR"
         }
-        val pictureColor = when (picture) { "Dolby Vision" -> 0xFFF5C46A.toInt(); "SDR" -> 0xFF9AA0AA.toInt(); else -> 0xFF7DB7FF.toInt() }
+        val pictureColor = when (picture) { "Dolby Vision" -> dev.icaruslab.marquee.marquee.Ui.ACCENT; "SDR" -> 0xFF9AA0AA.toInt(); else -> 0xFF7DB7FF.toInt() }
         val res = when { video.height >= 2000 || video.width >= 3500 -> "4K"; video.height > 0 -> "${maxOf(video.height, video.width * 9 / 16)}p"; else -> null }
         val chips = listOfNotNull(
-            res?.let { StatsPanel.Chip(it, dev.icaruslab.marquee.marquee.Ui.PEACH, true) },
+            res?.let { StatsPanel.Chip(it, dev.icaruslab.marquee.marquee.Ui.PAPER, true) },
             StatsPanel.Chip(picture + (if (dv && profile != null) " · P$profile" else ""), pictureColor, false),
             codecName(video.sampleMimeType)?.let { StatsPanel.Chip(it, 0xFFB8BDC7.toInt(), false) },
         )
@@ -1138,7 +1138,7 @@ class PlayerControls(
         val channels = audio.channelCount.takeIf { it > 0 }?.let { channelName(it) }
         val live = TvAudioSink.live
         val chips = listOfNotNull(
-            channels?.let { StatsPanel.Chip(it, dev.icaruslab.marquee.marquee.Ui.PEACH, true) },
+            channels?.let { StatsPanel.Chip(it, dev.icaruslab.marquee.marquee.Ui.PAPER, true) },
             when {
                 live.isNotEmpty() -> StatsPanel.Chip("Live encode", dev.icaruslab.marquee.marquee.Ui.ACCENT, true)
                 audioOut.contains("passthrough") -> StatsPanel.Chip("Passthrough", dev.icaruslab.marquee.marquee.Ui.GO, false)

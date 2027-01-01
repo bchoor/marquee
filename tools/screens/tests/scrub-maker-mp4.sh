@@ -35,7 +35,7 @@ sleep 3
 $A shell am force-stop $P; $A logcat -c
 $A shell date +%s.%N > "$OUT/scrub-maker-mp4-start.txt"
 $A shell am start -n $P/dev.icaruslab.marquee.PlayerActivity \
-  --es stream "'{\"url\":\"http://10.0.2.2:8096/film.mp4\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\",\"scrubKey\":\"fn-made\",\"scrubTitle\":\"Scrub test\"}'" >/dev/null
+  --es stream "'{\"url\":\"http://10.0.2.2:8096/film.mp4\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#F5B544\",\"scrubKey\":\"fn-made\",\"scrubTitle\":\"Scrub test\"}'" >/dev/null
 if ! until_log "ScrubMaker" 12; then
   # an app without the maker (the "before" build): nothing here can pass, and waiting would only spend the clock
   for c in A1 A4 A6; do echo "FAIL $c: this build has no scrub maker (no ScrubMaker log line 12 s into the play)"; done | tee "$OUT/scrub-maker-mp4-result.txt"
