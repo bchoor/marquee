@@ -60,19 +60,33 @@ struct Track:Identifiable,Equatable {
     let codec:String
     let forced:Bool
     let described:Bool
+    var commentary = false
     let index:Int
-    var english:Bool { language == "en" }
-    var role:String { forced ? "forced" : (described ? "described" : "main") }
+    var role:String { forced ? "forced" : (described || commentary ? "described" : "main") }
     var key:String { "\(language):\(role):\(index)" }
     var name:String {
-        let local = Locale.current.localizedString(forLanguageCode:language) ?? language
-        return [local,codec,forced ? "Forced" : "",described ? "Audio description" : "", "#"+id]
+        return [Tongue.name(language),codec,forced ? "Forced" : "",described ? "Audio description" : "",commentary ? "Commentary" : "","#"+id]
             .filter { !$0.isEmpty }.joined(separator:" · ")
     }
     static func normalized(_ value:String) -> String {
         let base = value.lowercased().split(whereSeparator:{ $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
         guard (2...3).contains(base.count), base.allSatisfy({ $0.isASCII && $0.isLetter }) else { return "und" }
         return Locale.Language(identifier:base).languageCode?.identifier(.alpha2) ?? base
+    }
+    static let fields = ["type","lang","codec","id","forced","visual-impaired","commentary"]
+    /// The sound and subtitle tracks, from libmpv's own list
+    static func list(_ read:(String) -> String?) -> [Track] {
+        var out = [Track]()
+        for i in 0..<min(256,max(0,Int(read("track-list/count") ?? "") ?? 0)) {
+            func part(_ name:String) -> String { read("track-list/\(i)/"+name) ?? "unknown" }
+            let kind = part("type")
+            guard ["audio","sub"].contains(kind) else { continue }
+            let codec = part("codec"), safe = codec.count <= 24 && codec.allSatisfy { $0.isLetter || $0.isNumber || "_-".contains($0) }
+            out.append(Track(id:part("id"),type:kind,language:normalized(part("lang")),codec:safe ? codec : "unknown",
+                             forced:part("forced") == "yes",described:part("visual-impaired") == "yes",commentary:part("commentary") == "yes",
+                             index:out.filter { $0.type == kind }.count))
+        }
+        return out
     }
     static func preferred(_ key:String,in options:[Track]) -> Track? {
         let parts = key.components(separatedBy:":")
@@ -138,7 +152,7 @@ final class Wire:@unchecked Sendable {
         keys.forEach(read)
         read("track-list/count")
         let count = min(256,Int(report.values["track-list/count"] ?? "") ?? 0)
-        if count != known { for i in 0..<count { for part in ["type","lang","codec","id","forced","visual-impaired"] { read("track-list/\(i)/"+part) } } }
+        if count != known { for i in 0..<count { for part in Track.fields { read("track-list/\(i)/"+part) } } }
         return report
     }
     // Keep only fixed classifications. Never log raw libmpv messages, addresses or headers.
@@ -173,6 +187,8 @@ final class Wire:@unchecked Sendable {
     @Published var seekable = false
     @Published var buffering = false
     @Published var errorCode:Int32?
+    /// Whose picks count: a film or a show
+    var title = ""
     private var certificateRejected = false
     private var httpStatus:Int?
     private var openFailure:String {
@@ -239,37 +255,28 @@ final class Wire:@unchecked Sendable {
         let count = min(256,max(0,Int(value("track-list/count")) ?? 0))
         guard trackCount != count else { return }
         trackCount = count
-        var items = [Track]()
-        for i in 0..<count {
-            let prefix = "track-list/\(i)/"
-            let kind = value(prefix+"type")
-            guard ["audio","sub"].contains(kind) else { continue }
-            let lang = Track.normalized(value(prefix+"lang"))
-            let codec = value(prefix+"codec")
-            let safe = codec.count <= 24 && codec.allSatisfy { $0.isLetter || $0.isNumber || "_-".contains($0) }
-            items.append(Track(id:value(prefix+"id"),type:kind,language:lang,codec:safe ? codec : "unknown",
-                               forced:value(prefix+"forced") == "yes",described:value(prefix+"visual-impaired") == "yes",
-                               index:items.filter { $0.type == kind }.count))
-        }
-        tracks = items
+        tracks = Track.list { self.seen[$0] }
         selectTracks()
     }
+    /// A pick in the player holds for that film or show
     func choose(_ type:String,_ choice:String) {
-        preferences.set(choice,forKey:type == "audio" ? "player.audio" : "player.captions")
+        var all = preferences.dictionary(forKey:"picks") as? [String:[String:String]] ?? [:]
+        if all.count > 300 { all = [:] }
+        all[title,default:[:]][type] = choice.isEmpty ? nil : choice
+        preferences.set(all,forKey:"picks")
         selectTracks()
     }
     private func selectTracks() {
-        let audio = tracks.filter { $0.type == "audio" }
-        let subs = tracks.filter { $0.type == "sub" }
-        let requested = preferences.string(forKey:"player.audio") ?? ""
-        let captions = preferences.string(forKey:"player.captions") ?? ""
-        let preferred = Track.preferred(requested,in:audio) ?? audio.first { $0.english && !$0.described }
-        let chosen = preferred ?? audio.first { $0.english } ?? audio.first { $0.id == value("aid") } ?? audio.first
+        let audio = tracks.filter { $0.type == "audio" }, subs = tracks.filter { $0.type == "sub" }
+        let picks = (preferences.dictionary(forKey:"picks") as? [String:[String:String]])?[title] ?? [:]
+        let want = Tongue.audio, read = Tongue.captions
+        let chosen = Track.preferred(picks["audio"] ?? "",in:audio) ?? audio.first { $0.language == want && $0.role == "main" }
+            ?? audio.first { $0.language == want && !$0.commentary } ?? audio.first { $0.id == value("aid") } ?? audio.first
         if let chosen { set("aid",chosen.id) }
-        let full = chosen?.english == false || UIAccessibility.isClosedCaptioningEnabled
-        let automatic = subs.first { $0.english && $0.forced != full } ?? subs.first { $0.english && $0.forced }
-        let subtitle = Track.preferred(captions,in:subs) ?? automatic
-        set("sid",captions == "off" ? "no" : subtitle?.id ?? "no")
+        let full = Tongue.show == .always || chosen?.language != want || UIAccessibility.isClosedCaptioningEnabled
+        let automatic = Tongue.show == .off ? nil : subs.first { $0.language == read && $0.forced != full } ?? subs.first { $0.language == read && $0.forced }
+        let subtitle = Track.preferred(picks["sub"] ?? "",in:subs) ?? automatic
+        set("sid",picks["sub"] == "off" ? "no" : subtitle?.id ?? "no")
         updateMetrics()
     }
 
@@ -370,7 +377,8 @@ final class Wire:@unchecked Sendable {
         if ready && now.timeIntervalSince(lastProgress) > 45 { throw Failure.stalled }
     }
 
-    func start(_ stream:Stream,at offset:Double,paused:Bool) async {
+    /// `accept` sees the tracks before anything is heard. When it says no, nothing plays.
+    func start(_ stream:Stream,at offset:Double,paused:Bool,accept:([Track]) -> Bool = { _ in true }) async {
         failure = nil
         httpStatus = nil
         certificateRejected = false
@@ -389,6 +397,7 @@ final class Wire:@unchecked Sendable {
             }
             try Task.checkCancellation()
             loadTracks()
+            guard accept(tracks) else { close(); return }
             if offset.isFinite && offset > 0 && offset < duration-1 && seekable {
                 seek(offset,resume:!paused)
                 while pendingSeek != nil { try await Task.sleep(for:.milliseconds(100)); try await poll() }

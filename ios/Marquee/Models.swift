@@ -217,8 +217,12 @@ struct Stream: Identifiable {
     var badges = [String]()
     var runtime: String?
     var rate: String?
-    var languages = ""
-    var instant = false
+    /// What the add-on says about languages, and what the file turned out to have
+    var said = Tongue.Said()
+    var heard:Heard?
+    enum Wait:Int,Sendable { case download, unsaid, instant }
+    /// Ready to play, or first fetched by the add-on's service
+    var wait = Wait.unsaid
     /// Picture height in lines, when the source says it
     var lines: Int?
     var remux = false
@@ -232,7 +236,7 @@ struct Stream: Identifiable {
     var summary: String {
         var terms = [label,file] + badges
         terms += [quality,picture,sound,size,codec,runtime,rate].compactMap { $0 }
-        return (terms + [languages,format,hint]).filter { !$0.isEmpty }.joined(separator:", ")
+        return (terms + [spoken,format,hint]).filter { !$0.isEmpty }.joined(separator:", ")
     }
     var more: String { hint }
 
@@ -280,7 +284,6 @@ struct Stream: Identifiable {
             remux = origin == "Remux"
             badges.append(origin.hasPrefix("WEB") ? "WEB" : origin.uppercased())
         }
-        instant = text.contains("⚡")
         if let bytes, bytes > 0 {
             byteCount = bytes
             size = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
@@ -301,9 +304,13 @@ struct Stream: Identifiable {
         }
         rate = match(#"\b\d{1,4}([.,]\d{1,2})? ?MBPS\b"#)?.replacingOccurrences(of:"MBPS",with:"Mbps")
         declaredRate = rate.flatMap { Double($0.prefix { $0.isNumber || $0 == "." || $0 == "," }.replacingOccurrences(of:",",with:".")) }
-        let flags = text.filter { $0.unicodeScalars.count == 2 && $0.unicodeScalars.allSatisfy { (127462...127487).contains($0.value) } }
-        languages = flags.prefix(12).map { String($0) }.joined(separator:" ")
-        if languages.isEmpty { languages = match(#"\b(ENGLISH|FRENCH|SPANISH|GERMAN|HINDI|JAPANESE|MULTI)\b"#)?.capitalized ?? "" }
+    }
+    /// An add-on's mark that the file is ready, or has to be fetched first. It stands in the first line of the source's name.
+    mutating func ready(_ name:String) {
+        let first = name.components(separatedBy:.newlines).first ?? ""
+        func has(_ pattern:String) -> Bool { first.range(of:"(?i)"+pattern,options:.regularExpression) != nil }
+        if has(#"^\s*\[[^\]]*(\+|⚡|instant|cached)[^\]]*\]"#) && !has(#"\buncached\b"#) || has(#"⚡|\binstant\b|\bcached\b"#) { wait = .instant }
+        else if has(#"\bdownload\b|\buncached\b|⏳"#) { wait = .download }
     }
     var hint: String {
         var messages: [String] = []
@@ -405,6 +412,8 @@ struct StreamResponse: Decodable {
             let metadata = [row.name,row.title,row.description,row.behaviorHints?.filename].compactMap { $0 }.joined(separator:" ")
             choice.file = Stream.display(row.behaviorHints?.filename ?? row.title ?? row.description ?? row.name)
             choice.describe(metadata,bytes:row.behaviorHints?.videoSize)
+            choice.said = Tongue.read([row.name,row.title,row.description].compactMap { $0 }.joined(separator:"\n"))
+            choice.ready(row.name ?? "")
             for (field,value) in row.behaviorHints?.proxyHeaders?.request ?? [:] {
                 if field.lowercased() == "user-agent", !value.isEmpty, value.utf8.count <= 512,
                    value.unicodeScalars.allSatisfy({ (32...126).contains($0.value) }) {

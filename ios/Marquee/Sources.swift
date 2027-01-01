@@ -20,7 +20,7 @@ struct SourceLine:View {
         }.buttonStyle(RowPress()).accessibilityIdentifier("sources")
     }
     private var note:String {
-        local != nil ? "on this \(Screen.here.name)" : finder.ranked.best.isEmpty ? "closest there is" : "best fit for this \(Screen.here.name)"
+        local != nil ? "on this \(Screen.here.name)" : finder.ranked.best.isEmpty ? "closest there is" : !finder.ranked.sure ? "language not stated" : "best fit for this \(Screen.here.name)"
     }
 }
 
@@ -61,7 +61,7 @@ struct SourceList:View {
         LazyVStack(spacing:8) {
             ForEach(streams) { one in
                 Button { play([one] + ranked.best.filter { $0.id != one.id }) } label: {
-                    SourceCard(stream:one,minutes:movie.minutes,best:one.id == ranked.best.first?.id)
+                    SourceCard(stream:one,minutes:movie.minutes,best:ranked.sure && one.id == ranked.best.first?.id)
                 }.buttonStyle(RowPress())
             }
         }
@@ -123,7 +123,8 @@ struct SourceCard:View {
                     if best { Tag(text:"BEST FIT",fill:Look.peach,ink:Look.ink) }
                     let n = stream.label.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff }
                     Tag(text:stream.label.uppercased(),fill:Look.addons[n % Look.addons.count])
-                    if stream.instant { Image(systemName:"bolt.fill").font(.caption2).foregroundStyle(Look.warn) }
+                    if stream.wait == .instant { Image(systemName:"bolt.fill").font(.caption2).foregroundStyle(Look.warn) }
+                    if stream.wait == .download { Image(systemName:"hourglass").font(.caption2).foregroundStyle(Look.muted) }
                     Spacer(minLength:0)
                     Text(stream.byteCount.map(gigabytes) ?? "Size unknown").font(.subheadline.weight(.semibold)).lineLimit(1).layoutPriority(1)
                 }
@@ -138,8 +139,8 @@ struct SourceCard:View {
     private var facts:String {
         var out = [String]()
         if let rate = stream.mbps(minutes) { out.append(rate < 10 ? String(format:"%.1f Mbps",rate) : "\(Int(rate.rounded())) Mbps") }
+        out.append(stream.spoken)
         out += [stream.sound,stream.codec].compactMap { $0 }
-        if !stream.languages.isEmpty { out.append(stream.languages) }
         return out.joined(separator:" · ")
     }
 }
@@ -214,7 +215,7 @@ struct KeepSheet:View {
             wifi = keeper.rules.wifiOnly
             await finder.find(item.movie,item.episode,store.account.sources,.keep(size))
             for one in CopySize.allCases {
-                let ranked = await finder.rank(.keep(one),item.movie.minutes)
+                let ranked = await finder.settle(.keep(one),item.movie.minutes)
                 picks[one] = ranked.best.first
                 if one == .balanced { closest = ranked.closest }
             }
@@ -262,7 +263,7 @@ struct KeepSheet:View {
         }
     }
     private func about(_ stream:Stream) -> String {
-        [[stream.quality,stream.picture].compactMap { $0 }.joined(separator:" "),stream.sound].compactMap { $0 }.joined(separator:" · ")
+        [[stream.quality,stream.picture].compactMap { $0 }.joined(separator:" "),stream.spoken,stream.sound].compactMap { $0 }.joined(separator:" · ")
     }
     private func choice(_ name:String,_ detail:String,_ weight:String?,_ on:Bool,_ pick:@escaping () -> Void) -> some View {
         Button(action:pick) {

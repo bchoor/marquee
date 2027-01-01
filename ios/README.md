@@ -40,13 +40,15 @@ Connect Stremio or Nuvio on first launch and approve the code shown on the servi
 
 ## Which source comes first
 
-`Ranking.swift` scores each source for the device in hand. It weighs how sharp the picture is on this screen, how heavy it is, and whether the device decodes it.
+`Ranking.swift` scores each source for the device in hand. Sources in your audio language come first, then the ones that are ready to play, then the score. The score weighs how sharp the picture is on this screen, how heavy it is, and whether the device decodes it.
 
 - To watch: up to 12 Mbps counts on Wi-Fi, 5 on cellular.
 - To keep: a size per hour, smaller on iPhone than on iPad. Smaller, Balanced and Sharper move it.
 - The best few show first. Everything lists the rest, grouped by why they were left out.
 
-If a source never shows a picture, the player tries the next best one, up to three.
+Your language is the one set in Settings, Languages, or else the device's. What a source speaks comes from the add-on's own text (flags and lists of languages), never from a title or a file name. A file's real tracks are read when it opens, and remembered. If your language isn't among them, the player moves on before any sound is heard, up to four sources. When none has it, the player goes back to the best one and says so. Downloads follow the same rule. A source you pick by hand always plays.
+
+If a source never shows a picture, the player tries the next best one, up to four in all.
 
 ## Downloads
 
@@ -67,7 +69,8 @@ When every source is too big, the sheet offers to shrink it here. `Shrinker.swif
 MPVKit 1.1.1 is pinned by revision. Swift Package Manager downloads libmpv, FFmpeg and renderer libraries during the build. Review their licenses before distributing the app.
 
 - Drag the timeline, double tap a side to skip ten seconds, or hold for double speed.
-- Automatic language picks English audio, forced English subtitles with it, and full English subtitles otherwise. A pick in the player is kept.
+- Audio starts in your language. Forced subtitles go with it, and full subtitles show when the audio is another language. A track picked in the player holds for that film or show.
+- On iPhone the player lies the way the phone is held. A button turns it by hand, also with the rotation lock on.
 - Dragging shows a picture of that moment. A second, silent player makes it from key frames, opened at the first drag. On cellular only a downloaded copy has pictures.
 - Picture in Picture hands the same file, still compressed, to the system's floating window (`Floating.swift`). The player keeps the sound and the clock. It takes H.264, HEVC and, where the chip decodes it, AV1. Subtitles don't show in the window.
 - AirPlay carries the sound. For the picture, use Screen Mirroring.

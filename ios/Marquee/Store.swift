@@ -10,6 +10,8 @@ struct PlayItem:Identifiable {
     var episode:Episode?
     var streams = [Stream]()
     var live = false
+    /// The first source was picked by hand, so its language is no reason to leave it
+    var chosen = false
     var video:String { episode?.id ?? movie.id }
 }
 struct Resume:Identifiable {
@@ -43,17 +45,27 @@ struct Resume:Identifiable {
             found[answer.index] = answer.streams
             notes[answer.index] = answer.note
             // Answers keep the add-ons' own order, whoever is fastest
-            let all = found.sorted { $0.key < $1.key }.flatMap(\.value)
-            let sorted = await Task.detached(priority:.userInitiated) { Ranking.make(all,purpose,screen,minutes:minutes) }.value
+            let all = found.sorted { $0.key < $1.key }.flatMap(\.value), known = Ears.all
+            let sorted = await Task.detached(priority:.userInitiated) { Ranking.make(Ears.mark(all,known),purpose,screen,minutes:minutes) }.value
             guard !Task.isCancelled else { return }
             rows = all
             ranked = sorted
         }
         busy = false
     }
+    /// Ranks for a download. What comes first is opened to see its real tracks, and gives way when it lacks the language.
+    func settle(_ purpose:Purpose,_ minutes:Int?) async -> Ranked {
+        var now = await rank(purpose,minutes)
+        for _ in 0..<3 {
+            guard !Task.isCancelled, let top = now.pick, top.heard == nil, top.wait != .download, let tracks = await Probe.tracks(top) else { break }
+            Ears.keep(tracks,of:top)
+            now = await rank(purpose,minutes)
+        }
+        return now
+    }
     func rank(_ purpose:Purpose,_ minutes:Int?) async -> Ranked {
-        let all = rows, screen = Screen.here
-        return await Task.detached(priority:.userInitiated) { Ranking.make(all,purpose,screen,minutes:minutes) }.value
+        let all = rows, known = Ears.all, screen = Screen.here
+        return await Task.detached(priority:.userInitiated) { Ranking.make(Ears.mark(all,known),purpose,screen,minutes:minutes) }.value
     }
 }
 
@@ -390,9 +402,9 @@ struct Resume:Identifiable {
         stream.byteCount = item.bytes
         return stream
     }
-    func play(_ movie:Movie,_ episode:Episode? = nil,_ streams:[Stream] = []) {
+    func play(_ movie:Movie,_ episode:Episode? = nil,_ streams:[Stream] = [],chosen:Bool = false) {
         let video = episode?.id ?? movie.id
-        playing = PlayItem(movie:movie,episode:episode,streams:local(video).map { [$0] } ?? streams)
+        playing = PlayItem(movie:movie,episode:episode,streams:local(video).map { [$0] } ?? streams,chosen:chosen)
     }
     /// Keeps the next few episodes on the device, only where a small copy exists
     func keepNext(_ movie:Movie,after episode:Episode?) async {
@@ -406,7 +418,7 @@ struct Resume:Identifiable {
         for episode in episodes where downloads.item(episode.id) == nil {
             let finder = Finder()
             await finder.find(movie,episode,sources,.keep(rules.size))
-            guard let best = finder.ranked.best.first else { continue }
+            guard let best = await finder.settle(.keep(rules.size),movie.minutes).best.first else { continue }
             if !downloads.add(movie,episode,best,size:rules.size,wifiOnly:rules.wifiOnly) { break }
             added += 1
         }
@@ -421,8 +433,9 @@ struct Resume:Identifiable {
     func retry(_ item:Download) async {
         let finder = Finder()
         await finder.find(item.movie,item.episode,account.sources,.keep(item.size))
-        guard let best = finder.ranked.best.first ?? finder.ranked.closest else { downloads.problem = "No source answered for \(item.name)."; return }
+        let ranked = await finder.settle(.keep(item.size),item.movie.minutes)
+        guard let best = ranked.pick else { downloads.problem = "No source answered for \(item.name)."; return }
         downloads.remove(item.id)
-        downloads.add(item.movie,item.episode,best,size:item.size,wifiOnly:item.wifiOnly,shrinks:item.goal != nil && finder.ranked.best.isEmpty)
+        downloads.add(item.movie,item.episode,best,size:item.size,wifiOnly:item.wifiOnly,shrinks:item.goal != nil && ranked.best.isEmpty)
     }
 }

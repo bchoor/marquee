@@ -15,11 +15,14 @@ struct PlayerScreen:View {
         var id:String { rawValue }
     }
     /// One opening of one source. A new value starts the engine again.
-    struct Try:Hashable { var video:String; var index = 0; var again = 0; var start:Double? }
+    struct Try:Hashable { var video:String; var index = 0; var again = 0; var start:Double?; var settled = false }
     @State private var item:PlayItem
     @State private var attempt:Try
     @State private var finder = Finder()
     @State private var nothing = false
+    /// The first source that opened without the wanted language, in case none has it
+    @State private var spare:(index:Int,readable:Bool)?
+    @State private var notice = ""
     @State private var panel:Panel?
     @State private var visible = true
     @State private var dragging = false
@@ -63,7 +66,12 @@ struct PlayerScreen:View {
             } else { opening }
         }
         .animation(.easeOut(duration:0.18),value:showing)
-        .overlay(alignment:.top) { toolbar }
+        .overlay(alignment:.top) {
+            VStack(spacing:12) {
+                toolbar
+                if !notice.isEmpty { Text(notice).font(.subheadline).padding(.horizontal,16).padding(.vertical,10).background(Look.surface.opacity(0.9),in:Capsule()).padding(.horizontal,20).allowsHitTesting(false).accessibilityIdentifier("notice") }
+            }
+        }
         .overlay(alignment:.bottomTrailing) { if ending, let next { nextButton(next) } }
         .foregroundStyle(Look.text).tint(Look.accent).preferredColorScheme(.dark).statusBarHidden(!showing || height == .compact).persistentSystemOverlays(showing ? .automatic : .hidden)
         .sheet(item:$panel) { sheet($0) }
@@ -86,7 +94,9 @@ struct PlayerScreen:View {
         .onChange(of:engine.position) { floating.follow() }
         .onChange(of:engine.failure) { floating.close(); tryNext() }
         .task(id:feedbackID) { do { try await Task.sleep(for:.milliseconds(800)); feedback = "" } catch {} }
-        .onAppear { turn(.landscape) }
+        .task(id:notice) { guard !notice.isEmpty else { return }; do { try await Task.sleep(for:.seconds(6)); notice = "" } catch {} }
+        .onAppear { Turning.follow() }
+        .onReceive(NotificationCenter.default.publisher(for:UIDevice.orientationDidChangeNotification)) { _ in Turning.felt() }
         .onDisappear {
             remember(leaving:true)
             UIApplication.shared.isIdleTimerDisabled = false
@@ -94,7 +104,7 @@ struct PlayerScreen:View {
             floating.close()
             engine.close()
             peek.close()
-            turn(.portrait)
+            Turning.stop()
             try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
             if !item.live { Task { await store.loadResumes(); await store.refresh() } }
         }
@@ -106,24 +116,47 @@ struct PlayerScreen:View {
         if item.streams.isEmpty {
             await finder.find(item.movie,item.episode,store.account.sources,store.purpose)
             guard !Task.isCancelled else { return }
-            let ranked = finder.ranked
-            item.streams = ranked.best.isEmpty ? [ranked.closest].compactMap { $0 } : ranked.best
+            item.streams = finder.ranked.line
         }
         guard let stream else { nothing = true; return }
         store.downloads.playing = item.video
         let spot = store.spot(item.movie,item.video)
-        await engine.start(stream,at:attempt.start ?? (spot?.position ?? 0)/1000,paused:false)
+        engine.title = item.movie.id
+        await engine.start(stream,at:attempt.start ?? (spot?.position ?? 0)/1000,paused:false) { accept($0,stream) }
+    }
+    /// The file's own tracks decide. One without the wanted language gives way to the next that may have it.
+    private func accept(_ tracks:[Track],_ stream:Stream) -> Bool {
+        guard !item.live else { return true }
+        if !stream.url.isFileURL { Ears.keep(tracks,of:stream) }
+        var real = stream
+        real.heard = Heard(tracks)
+        let voice = real.voice
+        guard let spoken = real.heard?.audio.first, voice == .no || voice == .readable else { return true }
+        let byHand = item.chosen && attempt.index == 0
+        if !stream.url.isFileURL && !byHand && !attempt.settled && attempt.again == 0 {
+            if spare == nil || (voice == .readable && spare?.readable == false) { spare = (attempt.index,voice == .readable) }
+            // A source that says it speaks something else is not worth opening
+            let next = item.streams.indices.first { $0 > attempt.index && $0 < 4 && item.streams[$0].voice.rawValue >= Stream.Voice.unknown.rawValue }
+            let to = next ?? spare?.index ?? attempt.index
+            if to != attempt.index { move(to,settled:next == nil); return false }
+        }
+        notice = "No \(Tongue.name(Tongue.audio)) audio \(byHand || stream.url.isFileURL ? "in this file" : "found"). Playing \(Tongue.name(spoken))\(voice == .readable && Tongue.show != .off ? " with \(Tongue.name(Tongue.captions)) subtitles" : "")."
+        return true
+    }
+    private func move(_ index:Int,settled:Bool = false) {
+        // The engine is still closing the old file when this is called from it
+        Task { engine.reset(); attempt = Try(video:item.video,index:index,settled:settled) }
     }
     /// A source that never showed a picture gives way to the next best one
     private func tryNext() {
-        guard engine.failure != nil, engine.duration == 0, attempt.index+1 < min(3,item.streams.count) else { return }
-        engine.reset()
-        attempt = Try(video:item.video,index:attempt.index+1)
+        guard engine.failure != nil, engine.duration == 0, !attempt.settled else { return }
+        if attempt.index+1 < min(4,item.streams.count) { move(attempt.index+1) }
+        else if let spare { move(spare.index,settled:true) }
     }
     private func again() {
         let spot = engine.position > 0 ? engine.position : nil
         engine.reset()
-        attempt = Try(video:item.video,index:attempt.index,again:attempt.again+1,start:spot)
+        attempt = Try(video:item.video,index:attempt.index,again:attempt.again+1,start:spot,settled:true)
     }
     private func open(_ episode:Episode) {
         remember(leaving:true)
@@ -131,6 +164,8 @@ struct PlayerScreen:View {
         floating.close()
         engine.reset()
         fill = false
+        spare = nil
+        notice = ""
         item = PlayItem(movie:item.movie,episode:episode,streams:store.local(episode.id).map { [$0] } ?? [])
         attempt = Try(video:episode.id)
     }
@@ -149,16 +184,10 @@ struct PlayerScreen:View {
         }
     }
     private func reveal() { visible = true; hideAfter = Date().addingTimeInterval(4) }
-    private func turn(_ way:UIInterfaceOrientationMask) {
-        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
-        Launch.turns = way
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            var top = scene.keyWindow?.rootViewController
-            while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
-            top?.setNeedsUpdateOfSupportedInterfaceOrientations()
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations:way))
-        }
-    }
+    /// Too narrow for every button
+    private var upright:Bool { Turning.possible && height != .compact }
+    private var fillName:String { fill ? "Fit" : "Fill" }
+    private var fillIcon:String { fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right" }
     private func skip(_ seconds:Double) {
         guard engine.seekable && !dragging && !item.live else { return }
         if showing { reveal() }
@@ -214,11 +243,12 @@ struct PlayerScreen:View {
                 Spacer(minLength:0)
                 if engine.ready, floating.step != .on {
                     if Floating.possible { round("Picture in Picture","pip.enter") { float() }.accessibilityIdentifier("float") }
-                    round(fill ? "Fit" : "Fill",fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { fill.toggle() }
+                    if !upright { round(fillName,fillIcon) { fill.toggle() } }
                     round("Audio and subtitles","captions.bubble") { panel = .tracks }.accessibilityIdentifier("tracks")
                     if item.episode != nil { round("Episodes","list.bullet") { panel = .episodes } }
                     if !item.live {
                         Menu {
+                            if upright { Button(fillName,systemImage:fillIcon) { fill.toggle() } }
                             Button("Speed",systemImage:"speedometer") { panel = .speed }
                             Button("Stats",systemImage:"chart.bar") { panel = .stats }
                         } label: {
@@ -239,6 +269,9 @@ struct PlayerScreen:View {
                 if item.live { Label("Live",systemImage:"circle.fill").font(.footnote.bold()).foregroundStyle(Look.down).frame(height:64) }
                 else if engine.seekable { TravelBar(engine:engine,dragging:$dragging,peek:peek) }
                 else { Text("This source can’t be scrubbed").font(.footnote).foregroundStyle(Look.muted).frame(height:50) }
+                if Turning.possible {
+                    HStack { Spacer(); round(height == .compact ? "Turn upright" : "Turn sideways","rotate.right") { Turning.turn(to:height == .compact ? .portrait : Turning.sideways) }.accessibilityIdentifier("turn") }
+                }
             }.padding(.horizontal,20)
             HStack(spacing:36) {
                 if !item.live { round("Back 10 seconds","gobackward.10",size:56) { skip(-10) }.disabled(!engine.seekable) }
@@ -306,4 +339,46 @@ struct PlayerScreen:View {
     private static let fields = [("file-format","Container"),("video-codec","Video"),("width","Width"),("height","Height"),
                                  ("container-fps","Frames a second"),("video-bitrate","Video bits a second"),("hwdec-current","Hardware decoder"),
                                  ("audio-codec","Audio"),("frame-drop-count","Dropped frames"),("demuxer-cache-duration","Seconds buffered")]
+}
+
+/// How an iPhone's player lies. It follows the phone; the button turns it by hand, also with the rotation lock on.
+@MainActor enum Turning {
+    static let possible = UIDevice.current.userInterfaceIdiom == .phone
+    /// Set by the button, and held until the phone itself is turned that way
+    private static var held:UIInterfaceOrientationMask?
+
+    static func follow() {
+        guard possible else { return }
+        held = nil
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        allow(.allButUpsideDown)
+    }
+    static func stop() {
+        guard possible else { return }
+        held = nil
+        UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        turn(to:.portrait)
+        held = nil
+    }
+    static func turn(to way:UIInterfaceOrientationMask) {
+        held = way
+        allow(way)
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.requestGeometryUpdate(.iOS(interfaceOrientations:way)) }
+    }
+    /// The side the phone lies on, else the one with the buttons up
+    static var sideways:UIInterfaceOrientationMask { UIDevice.current.orientation == .landscapeRight ? .landscapeLeft : .landscapeRight }
+    static func felt() {
+        let now = UIDevice.current.orientation
+        guard let held, held == .portrait ? now == .portrait : now.isLandscape else { return }
+        Self.held = nil
+        allow(.allButUpsideDown)
+    }
+    private static func allow(_ ways:UIInterfaceOrientationMask) {
+        Launch.turns = ways
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            var top = scene.keyWindow?.rootViewController
+            while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+            top?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
+    }
 }

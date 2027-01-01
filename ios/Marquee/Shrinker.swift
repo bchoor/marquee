@@ -73,20 +73,21 @@ enum Shrinker {
         _ = step(1)
     }
 
-    /// The film's main sound, and English when that is another track
+    /// The film's main sound, and the wanted language when that is another track
     private static func pickSounds(_ input:UnsafeMutablePointer<AVFormatContext>,_ film:Int32) -> [Int32] {
         let main = av_find_best_stream(input,AVMEDIA_TYPE_AUDIO,-1,film,nil,0)
         guard main >= 0 else { return [] }
         let skip = AV_DISPOSITION_COMMENT | AV_DISPOSITION_VISUAL_IMPAIRED
         func language(_ i:Int32) -> String {
-            av_dict_get(input.pointee.streams[Int(i)]!.pointee.metadata,"language",nil,0).map { String(cString:$0.pointee.value) } ?? "und"
+            Track.normalized(av_dict_get(input.pointee.streams[Int(i)]!.pointee.metadata,"language",nil,0).map { String(cString:$0.pointee.value) } ?? "")
         }
-        guard language(main) != "eng" else { return [main] }
-        let english = (0..<Int32(input.pointee.nb_streams)).first {
+        let want = Tongue.audio
+        guard language(main) != want else { return [main] }
+        let other = (0..<Int32(input.pointee.nb_streams)).first {
             let one = input.pointee.streams[Int($0)]!.pointee
-            return one.codecpar.pointee.codec_type == AVMEDIA_TYPE_AUDIO && one.disposition & skip == 0 && language($0) == "eng"
+            return one.codecpar.pointee.codec_type == AVMEDIA_TYPE_AUDIO && one.disposition & skip == 0 && language($0) == want
         }
-        return [main] + (english.map { [$0] } ?? [])
+        return [main] + (other.map { [$0] } ?? [])
     }
 
     // MARK: One stream each
