@@ -134,7 +134,7 @@ struct Resume:Identifiable {
         do {
             for one in Provider.allCases { accounts[one] = try await Vault.shared.load(one) }
             #if DEBUG
-            if accounts[provider] == nil, let sample = Sample.account() { accounts[provider] = sample }
+            if let sample = Sample.account() { accounts[provider] = sample }
             #endif
             if accounts[provider] == nil, let other = accounts.keys.first { provider = other }
             phase = accounts.isEmpty ? .choosing : .open
