@@ -19,8 +19,8 @@ struct Hero<Words:View>:View {
                     .overlay {
                         LinearGradient(stops:wide ? [.init(color:Look.page.opacity(0.45),location:0),.init(color:.clear,location:0.3),
                                                      .init(color:Look.page.opacity(0.6),location:0.75),.init(color:Look.page,location:1)]
-                                                  : [.init(color:Look.page.opacity(0.55),location:0),.init(color:.clear,location:0.25),
-                                                     .init(color:.clear,location:0.45),.init(color:Look.page.opacity(0.94),location:0.72),
+                                                  : [.init(color:Look.page.opacity(0.75),location:0),.init(color:Look.page.opacity(0.65),location:0.22), // behind the gold logo
+                                                     .init(color:.clear,location:0.4),.init(color:Look.page.opacity(0.94),location:0.72),
                                                      .init(color:Look.page,location:0.85)],startPoint:.top,endPoint:.bottom)
                     }
                     .overlay {
