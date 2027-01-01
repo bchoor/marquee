@@ -6,7 +6,8 @@ import org.json.JSONObject
  * A source, read from what its add-on says about it (name, title, file name).
  * Ranked to play (see playOrder): 4K > 1080p > 720p, then the add-on order of Settings → Add-ons
  *, then Dolby Vision > HDR10+ > HDR10 > HDR > SDR, then the
- * bitrate; sound (DTS last, still listed) and disc > web only break ties. Cached (instant) sources come first, since the others only start a download.
+ * bitrate; sound (DTS last, still listed) and disc > web only break ties. Cached (instant) sources come first, since the others only start a download. A copy whose stated
+ * languages are all ones you don't listen in goes after the rest (see limited).
  */
 class Source(val addon: Addon, val json: JSONObject) {
     /** Debug builds: reading a source is the section "mq.parse" (tools/screens/smooth.sh) */
@@ -293,7 +294,7 @@ class Source(val addon: Addon, val json: JSONObject) {
 
         /** Settings → Sources limits, applied on the TV after the add-ons answer (best first) */
         /** [keep]: the source used last, never hidden by Settings > Sources, so the card Play starts (WILL PLAY) is on screen */
-        fun limited(list: List<Source>, runtimeMin: Int = -1, keep: String = ""): List<Source> {
+        fun limited(list: List<Source>, runtimeMin: Int = -1, keep: String = "", original: String = ""): List<Source> {
             val has1080 = list.any { it.res in 1080..2159 }
             val kept = list.filter { s ->
                 (keep.isNotEmpty() && s.key == keep) || !(Prefs.hideCam && (s.kind == "CAM" || s.screener)) &&
@@ -304,10 +305,20 @@ class Source(val addon: Addon, val json: JSONObject) {
                 (Prefs.max1080Gb > 0 && s.res in 1080..2159 && s.sizeBytes > Prefs.max1080Gb * 1e9)
             val ranked = if (runtimeMin >= 0) kept.sortedWith(playOrder(runtimeMin))
                 else if (Prefs.instantFirst) kept.sortedByDescending { it.score } else kept.sortedByDescending { it.score - if (it.instant) 1e9 else 0.0 }
-            // sources that turned out dead go after everything else, still listed and pickable by hand (the sort is stable);
-            // [keep] is the source picked last, which Play starts first whatever its place, so it is not pushed back
-            return preferMine(ranked.sortedBy { big(it) }.sortedBy { DeadSources.isDead(it.key) && it.key != keep })
+            // sources whose stated languages are all ones you don't listen in (Settings → Audio language, or the title's
+            // own) go after the rest, then ones that turned out dead: still listed and pickable by hand (the sorts are
+            // stable); [keep] is the source picked last, which Play starts first whatever its place, so it is not pushed back
+            val wanted = wantedFlags(original)
+            return preferMine(ranked.sortedBy { big(it) }.sortedBy { otherLanguage(it, wanted) && it.key != keep }
+                .sortedBy { DeadSources.isDead(it.key) && it.key != keep })
         }
+
+        /** The flags you listen in: the audio language in Settings and [original], the title's own ("Korean", "" unknown) */
+        fun wantedFlags(original: String): Set<String> =
+            Langs.flagsFor(listOfNotNull(Prefs.audioLanguage, original.takeIf { it.isNotEmpty() }?.let { Tmdb.languageCode(it) }))
+
+        /** A copy that only downloads keeps its place: pushed past one of these it would start a download instead of playing */
+        fun otherLanguage(s: Source, wanted: Set<String>): Boolean = !s.pending && Langs.onlyOthers(s.langs, wanted)
 
         /** Mbps from the size over the running time (the add-on's, else the title's); 0 when either is unknown */
         fun mbps(s: Source, runtimeMin: Int): Double {

@@ -33,6 +33,20 @@ object Langs {
         "cze" to "CZ", "ces" to "CZ", "hu" to "HU", "hun" to "HU", "el" to "GR", "gre" to "GR", "ell" to "GR", "uk" to "UA", "ukr" to "UA",
     )
 
+    /** Countries, besides the one [iso] names, whose flag stands for the same language */
+    private val also = mapOf("GB" to listOf("US", "CA", "AU", "NZ", "IE"), "ES" to listOf("MX", "AR", "CO", "CL"), "PT" to listOf("BR"), "FR" to listOf("CA"))
+
+    /** The flags that mean one of these languages (ISO 639 codes) */
+    fun flagsFor(codes: List<String>): Set<String> = codes.mapNotNull { iso[it.lowercase()] }
+        .flatMap { listOf(it) + also[it].orEmpty() }.map { flag(it) }.toSet()
+
+    /**
+     * True when [langs] states languages and none is in [wanted]. No flags, "Multi", or nothing wanted says nothing,
+     * so it is false.
+     */
+    fun onlyOthers(langs: List<String>, wanted: Set<String>): Boolean =
+        wanted.isNotEmpty() && langs.isNotEmpty() && MULTI !in langs && langs.none { it in wanted }
+
     /** A country code ("FR") as its flag emoji */
     fun flag(country: String): String = country.uppercase().map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
 

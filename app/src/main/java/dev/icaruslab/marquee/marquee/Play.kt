@@ -368,11 +368,13 @@ object Play : PlaybackBus.Listener {
         prefetch = null
         val found = (if (ready != null && ready.isCompleted) try { ready.await() } catch (err: Exception) { LogFile.failed("Play.playNext", err); null } else null) // why: a failed early ask is asked again below
             ?.takeIf { it.isNotEmpty() } ?: run { ready?.cancel(); sourcesFor(item, n.videoId) }
-        val ranked = Source.limited(found)
+        val original = Tmdb.language(n.videoId.substringBefore(':'), item.type)
+        val ranked = Source.limited(found, original = original)
+        val wanted = Source.wantedFlags(original)
         candidates = ranked
         val was = lastSource
         fun tier(s: Source) = when { s.res >= 2160 -> 4; s.res >= 1080 -> 2; s.res >= 720 -> 1; else -> 0 }
-        val best = was?.let { w -> ranked.firstOrNull { !it.pending && it.addon.id == w.addon.id && tier(it) == tier(w) } }
+        val best = was?.let { w -> ranked.firstOrNull { !it.pending && !Source.otherLanguage(it, wanted) && it.addon.id == w.addon.id && tier(it) == tier(w) } }
             ?: ranked.firstOrNull { !it.pending } ?: ranked.firstOrNull()
         if (best == null) { Toast.makeText(app, "No sources for ${n.label}", Toast.LENGTH_LONG).show(); return@launch }
         if (auto) autoInARow++ else autoInARow = 0

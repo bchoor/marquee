@@ -2743,6 +2743,9 @@ open class TitleActivity : PageActivity() {
         sources.clear(); counts.clear(); failed.clear()
         forgetOrders()
         givenWay = false
+        original = ""
+        val imdb = videoId.substringBefore(':'); val type = target.type
+        originalAsk = lifecycleScope.async { Tmdb.language(imdb, type) }
         // another title (a collection's next film) brings its own filter; a title filtered before never gives way
         picked.clear()
         filtersTouched = TitleFilters.has(filterKey())
@@ -2947,6 +2950,9 @@ open class TitleActivity : PageActivity() {
      * thread just before the paint.
      */
     private suspend fun merge(got: List<Source>, landed: () -> Unit = {}) = merging.withLock {
+        // asked beside the add-ons; a slow answer ranks by your own language until it is in
+        original = withTimeoutOrNull(2_000) { originalAsk?.await() }.orEmpty()
+        val spoken = original
         val had = sources.toList()
         val runtime = adapter.runtimeMin
         val keeps = listOf("", Prefs.text("last_source:$videoId")).distinct()
@@ -2959,7 +2965,7 @@ open class TitleActivity : PageActivity() {
             }
             for (s in had + got) { val old = best[s.same]; if (old == null || better(s, old)) best[s.same] = s }
             val list = best.values.sortedByDescending { it.score }
-            list to keeps.associateWith { Source.limited(list, runtime, it) }
+            list to keeps.associateWith { Source.limited(list, runtime, it, spoken) }
         }
         // debug builds: says the answer reached the page, however fast (tools/screens/mainthread.sh)
         if (BuildConfig.DEBUG) Timber.tag("Marquee").i("mq.merge ${got.size}: ${list.size} listed")
@@ -2976,6 +2982,10 @@ open class TitleActivity : PageActivity() {
 
     private val merging = kotlinx.coroutines.sync.Mutex()
 
+    /** The listed title's original language ("Korean", "" unknown), for the ranking: [language] is the hero's, and a collection has none */
+    private var original = ""
+    private var originalAsk: kotlinx.coroutines.Deferred<String>? = null
+
     /** [Source.limited] of [sources], worked out once: a paint asks for it many times over */
     private val orders = HashMap<Pair<Int, String>, List<Source>>()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -2983,7 +2993,7 @@ open class TitleActivity : PageActivity() {
     private fun forgetOrders() = orders.clear()
 
     /** Kept until the screen thread's current work ends: settings and DOWN marks may differ after that */
-    private fun order(keep: String = "", runtime: Int = adapter.runtimeMin, make: () -> List<Source> = { Source.limited(sources, runtime, keep) }): List<Source> =
+    private fun order(keep: String = "", runtime: Int = adapter.runtimeMin, make: () -> List<Source> = { Source.limited(sources, runtime, keep, original) }): List<Source> =
         orders.getOrPut(runtime to keep) {
             if (orders.isEmpty()) handler.postAtFrontOfQueue { forgetOrders() }
             make()
@@ -2999,7 +3009,7 @@ open class TitleActivity : PageActivity() {
     private fun ranked(): List<Source> =
         if (!downloading) order(playingSource()?.key ?: Prefs.text("last_source:$videoId"))
         // Download: the usual order, DTS last
-        else Source.limited(releases).sortedWith(compareByDescending<Source> { it.resTier }
+        else Source.limited(releases, original = original).sortedWith(compareByDescending<Source> { it.resTier }
             .thenBy { it.audio.startsWith("DTS") })
 
     private fun render() {
