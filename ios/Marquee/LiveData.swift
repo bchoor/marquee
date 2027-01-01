@@ -46,6 +46,7 @@ struct LiveChannel:Identifiable {
     var copies:[Copy]
     var favorite:Bool { copies.contains { $0.channel.favorite } }
     var manualIndex:Int? { copies[0].channel.manualIndex }
+    var logo:URL? { copies.lazy.compactMap { $0.channel.logo }.first }
     init(_ channel:TVChannel,name:String,lines:Int = 0) {
         id = channel.id
         self.name = name

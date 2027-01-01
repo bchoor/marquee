@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
-struct Profile: Codable, Identifiable {
+struct Profile: Codable, Identifiable, Equatable {
     let profile_index: Int
     let name: String
     let uses_primary_addons: Bool?
+    var avatar_url:String? = nil, avatar_id:String? = nil, avatar_color_hex:String? = nil
+    /// Opens with a PIN only
+    var locked:Bool? = nil
     var id: Int { profile_index }
 }
+/// One profile of one account: what a change, a Trakt sign-in or a page belongs to
+struct Seat:Hashable,Sendable { let provider:Provider; let profile:Int }
 struct Lock: Decodable { let profile_index: Int; let pin_enabled: Bool }
 struct Ticket: Decodable {
     let device_code, user_code: String
@@ -462,7 +467,7 @@ struct LibraryEntry: Decodable {
     }
 }
 struct Account: Codable {
-    let profile: Profile
+    var profile: Profile
     let sources: [Source]
     var saved: [Movie]
     var progress: [String:ProgressEntry]
@@ -480,5 +485,7 @@ struct Account: Codable {
     var traktStamp: String? = nil
     var channels: [Source] = []
     var liveID:UUID? = UUID()
+    /// Whose account it is, so profiles of two accounts never mix
+    var owner:String? = nil
 }
 

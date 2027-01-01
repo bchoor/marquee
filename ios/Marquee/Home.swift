@@ -66,8 +66,13 @@ struct HomeScreen:View {
                     HStack {
                         Text("Marquee").font(.title.bold())
                         Spacer()
-                        Button { settings = true } label: { Face(name:store.account.profile.name) }
-                            .accessibilityLabel("Settings").accessibilityIdentifier("settings")
+                        WhoMenu(settings:$settings) {
+                            HStack(spacing:8) {
+                                Face(who:store.account.profile,size:34)
+                                Text(store.account.profile.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                Image(systemName:"chevron.down").font(.caption.weight(.bold)).foregroundStyle(Look.muted)
+                            }.padding(.leading,5).padding(.trailing,13).frame(minHeight:44).background(.ultraThinMaterial,in:Capsule()).contentShape(Capsule())
+                        }
                     }.padding(.horizontal,Look.edge).padding(.top,62)
                 }
             }

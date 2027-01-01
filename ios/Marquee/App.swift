@@ -27,7 +27,7 @@ struct MarqueeApp:App {
                         Button("Try again") { Task { await store.open() } }.buttonStyle(PlayStyle(wide:false))
                     }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Look.page)
                 case .choosing: Connect()
-                case .open: Tabs().id(store.provider)
+                case .open: Tabs().id(store.seat)
                 }
             }
             .environment(store).environmentObject(tv)
@@ -40,7 +40,7 @@ struct MarqueeApp:App {
                 Button("OK",role:.cancel) {}
             } message: { Text(store.failure ?? "") }
             .fullScreenCover(item:Binding(get:{ store.playing },set:{ store.playing = $0 })) { item in
-                PlayerScreen(first:item).environment(store)
+                PlayerScreen(first:item).environment(store).environmentObject(tv)
             }
         }
     }
@@ -93,10 +93,10 @@ struct Tabs:View {
         .defaultAdaptableTabBarPlacement(.sidebar)
         .tabViewSidebarHeader { Text("Marquee").font(.title.bold()).frame(maxWidth:.infinity,alignment:.leading).padding(.bottom,10) }
         .tabViewSidebarBottomBar {
-            Button { settings = true } label: {
-                HStack(spacing:12) { Face(name:store.account.profile.name,size:34); Text(store.account.profile.name).font(.headline); Spacer() }
+            WhoMenu(settings:$settings) {
+                HStack(spacing:12) { Face(who:store.account.profile,size:34); Text(store.account.profile.name).font(.headline); Spacer(); Image(systemName:"chevron.up.chevron.down").font(.footnote).foregroundStyle(Look.muted) }
                     .contentShape(Rectangle())
-            }.buttonStyle(.plain).padding().accessibilityIdentifier("settings")
+            }.padding()
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .sheet(isPresented:$settings) { SettingsScreen() }
@@ -105,15 +105,6 @@ struct Tabs:View {
             if let id = store.account.liveID { await tv.load(id) }
         }
         .task { await store.loadHome() }
-    }
-}
-
-struct Face:View {
-    let name:String
-    var size:CGFloat = 42
-    var body:some View {
-        Text(name.prefix(1).uppercased()).font(.system(size:size*0.45,weight:.bold)).foregroundStyle(Look.ink)
-            .frame(width:size,height:size).background(Look.accent,in:Circle())
     }
 }
 

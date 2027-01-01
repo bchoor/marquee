@@ -109,7 +109,11 @@ struct Resume:Identifiable {
     private(set) var provider = Provider(rawValue:UserDefaults.standard.string(forKey:"activeProvider") ?? "") ?? .nuvio
     private(set) var shelves = [Shelf]()
     private(set) var resumes = [Resume]()
+    /// The account's profiles, once they are known
+    private(set) var people = [Profile]()
+    private var others = [Int:Account]()
     private(set) var loading = false
+    private var loadingFor:Seat?
     private(set) var cellular = false
     var failure:String?
     var page = Page.home
@@ -138,6 +142,7 @@ struct Resume:Identifiable {
         get { accounts[provider] ?? Account(profile:Profile(profile_index:0,name:"",uses_primary_addons:nil),sources:[],saved:[],progress:[:],recent:[]) }
         set { guard accounts[provider] != nil else { return }; accounts[provider] = newValue; keep(newValue,provider) }
     }
+    var seat:Seat { Seat(provider:provider,profile:account.profile.id) }
     var purpose:Purpose { .watch(cellular:cellular) }
     /// The kinds of title the add-ons list, in their order: films and shows first
     var kinds:[String] {
@@ -157,6 +162,12 @@ struct Resume:Identifiable {
         network.start(queue:.global(qos:.utility))
         do {
             for one in Provider.allCases { accounts[one] = try await Vault.shared.load(one) }
+            others = try await Vault.shared.others()
+            // A Trakt sign-in from before profiles could be switched is the open profile's
+            if let mine = accounts[.nuvio], let old = try await Vault.shared.pass("trakt-"+Provider.nuvio.slot) {
+                try await Vault.shared.keep(old,Trakt.slot(Seat(provider:.nuvio,profile:mine.profile.id)))
+                try await Vault.shared.keep(nil,"trakt-"+Provider.nuvio.slot)
+            }
             #if DEBUG
             if let sample = Sample.account() { accounts[provider] = sample }
             #endif
@@ -164,18 +175,26 @@ struct Resume:Identifiable {
             phase = accounts.isEmpty ? .choosing : .open
         } catch { phase = .locked }
     }
-    func use(_ one:Provider,_ value:Account? = nil) {
+    func use(_ one:Provider,_ value:Account? = nil,switching:Bool = false) {
         if var value {
-            // What only this device knows about the profile outlives a new sign-in
-            if let old = accounts[one], old.profile.id == value.profile.id {
-                value.channels = old.channels; value.liveID = old.liveID; value.following = old.following
+            let old = accounts[one]
+            if one == .nuvio {
+                // An account saved before owners were noted counts as the same one
+                let same = old.map { $0.owner == nil || $0.owner == value.owner } ?? true
+                if !same { others = [:]; people = [] }
+                else if let old, old.profile.id != value.profile.id { others[old.profile.id] = old }
             }
+            // What only this device knows about the profile outlives a new sign-in and a switch
+            if let kept = old?.profile.id == value.profile.id ? old : others.removeValue(forKey:value.profile.id) {
+                value.channels = kept.channels; value.liveID = kept.liveID; value.following = kept.following
+            }
+            if one == .nuvio { let now = others; Task { try? await Vault.shared.save(others:now) } }
             accounts[one] = value
             keep(value,one)
         }
         // Changes made since the sign-in ended belong to this account only when it is the same one again
         let again = value != nil && renewing == one
-        let fresh = value != nil && !again
+        let fresh = value != nil && !again && !switching
         guard accounts[one] != nil else { return }
         provider = one
         UserDefaults.standard.set(one.rawValue,forKey:"activeProvider")
@@ -183,21 +202,39 @@ struct Resume:Identifiable {
         phase = .open
         page = .home
         renewing = nil
-        lastRead = fresh ? .now : .distantPast
+        lastRead = fresh || switching ? .now : .distantPast
         Task { if fresh { await Outbox.shared.forget(one) }; await refresh() }
     }
     func choose(again:Bool = false) { renewing = again ? provider : nil; phase = .choosing }
     func cancelChoosing() { renewing = nil; if !accounts.isEmpty { phase = .open } }
+    /// Who can watch here. Only Nuvio has more than one profile
+    func meet() async {
+        guard provider == .nuvio, signedIn, let found = try? await Nuvio.shared.people(), provider == .nuvio else { return }
+        people = found
+        if let mine = found.first(where:{ $0.id == account.profile.id }), mine != account.profile { account.profile = mine }
+    }
+    /// Another profile of the same account, with everything that is its own: add-ons, list, places, marks and Trakt
+    func become(_ who:Profile,_ pin:String?) async throws {
+        await telling?.value
+        await flush()
+        use(.nuvio,try await Nuvio.shared.load(who,pin:pin,fresh:false),switching:true)
+    }
     func disconnect() {
-        let one = provider, live = account.liveID
+        let one = provider, all = [account] + (one == .nuvio ? Array(others.values) : [])
         accounts[one] = nil
         keep(nil,one)
         Task {
             await Outbox.shared.forget(one)
             for slot in one.slots { try? await Vault.shared.keep(nil,slot) }
-            await Trakt.shared.leave(one)
+            for who in all {
+                let seat = Seat(provider:one,profile:who.profile.id)
+                await Trakt.shared.leave(seat)
+                if let live = who.liveID { try? await LiveFiles.shared.removeProfile(live) }
+                try? FileManager.default.removeItem(at:Self.homeFile(seat))
+            }
+            if one == .nuvio { try? await Vault.shared.save(others:[:]) }
         }
-        Task { if let live { try? await LiveFiles.shared.removeProfile(live) }; try? FileManager.default.removeItem(at:Self.homeFile(one)) }
+        if one == .nuvio { others = [:]; people = [] }
         if let other = accounts.keys.first { use(other) } else { shelves = []; resumes = []; phase = .choosing }
     }
     private func keep(_ value:Account?,_ one:Provider) {
@@ -210,16 +247,18 @@ struct Resume:Identifiable {
     }
 
     // MARK: Home
-    private nonisolated static func homeFile(_ one:Provider) -> URL { URL.cachesDirectory.appending(path:"home-\(one.slot).json") }
+    private nonisolated static func homeFile(_ one:Seat) -> URL { URL.cachesDirectory.appending(path:"home-\(one.provider.slot)-\(one.profile).json") }
     /// The last rows show at once, then each add-on's fresh rows take their place
     func loadHome() async {
-        guard phase == .open, !loading else { return }
+        let one = seat
+        guard phase == .open, loadingFor != one else { return }
         loading = true
-        defer { loading = false }
-        let one = provider, sources = account.sources
+        loadingFor = one
+        defer { if loadingFor == one { loading = false; loadingFor = nil } }
+        let sources = account.sources
         if shelves.isEmpty {
             let kept = await Task.detached { (try? Data(contentsOf:Self.homeFile(one))).flatMap { try? JSONDecoder().decode([Shelf].self,from:$0) } ?? [] }.value
-            if provider == one { shelves = kept }
+            if seat == one { shelves = kept }
         }
         async let resuming:Void = loadResumes()
         let rows = await API.shared.rows(sources)
@@ -230,10 +269,10 @@ struct Resume:Identifiable {
             for await (i,shelf) in group {
                 fresh[i] = shelf
                 // With kept rows on screen, wait for the full set so nothing jumps
-                if provider == one, !kept { shelves = fresh.sorted { $0.key < $1.key }.map(\.value) }
+                if seat == one, !kept { shelves = fresh.sorted { $0.key < $1.key }.map(\.value) }
             }
         }
-        guard provider == one else { return }
+        guard seat == one else { return }
         if !fresh.isEmpty {
             let done = fresh.sorted { $0.key < $1.key }.map(\.value)
             shelves = done
@@ -243,7 +282,7 @@ struct Resume:Identifiable {
     }
     func loadResumes() async {
         let entries = account.progress.values.sorted { ($0.last_watched ?? 0) > ($1.last_watched ?? 0) }.prefix(20)
-        let known = account.recent + account.saved, sources = account.sources, one = provider
+        let known = account.recent + account.saved, sources = account.sources, one = seat
         var out = [Resume]()
         turn += 1
         let mine = turn
@@ -257,9 +296,9 @@ struct Resume:Identifiable {
                 guard let up = after(movie,episode) else { continue }
                 out.append(Resume(movie:movie,entry:entry.next(up.id),episode:up))
             } else { out.append(Resume(movie:movie,entry:entry,episode:episode)) }
-            guard provider == one, turn == mine, !Task.isCancelled else { return }
+            guard seat == one, turn == mine, !Task.isCancelled else { return }
         }
-        guard provider == one, turn == mine else { return }
+        guard seat == one, turn == mine else { return }
         resumes = out
     }
     func details(_ type:String,_ id:String,_ sources:[Source]? = nil) async -> Movie? {
@@ -272,10 +311,10 @@ struct Resume:Identifiable {
     }
     /// A show's packed marks can only be read against its episode list
     private func unpack(_ movie:Movie) async {
-        let one = provider
+        let one = seat
         guard let field = account.fields?[movie.id], account.unpacked?[movie.id] != field, let videos = movie.videos, !videos.isEmpty else { return }
         guard let marks = await Task.detached(operation:{ Marks.watched(field,Marks.order(videos)) }).value,
-              provider == one, account.fields?[movie.id] == field else { return }
+              seat == one, account.fields?[movie.id] == field else { return }
         var next = account
         next.watched = (next.watched ?? []).subtracting(videos.map(\.id)).union(marks)
         next.unpacked = (next.unpacked ?? [:]).merging([movie.id:field]) { $1 }
@@ -308,30 +347,31 @@ struct Resume:Identifiable {
         guard phase == .open else { return }
         await telling?.value
         await flush()
-        let one = provider
-        signedIn = await one.hasPass()
+        let one = seat
+        signedIn = await one.provider.hasPass()
         traktName = await Trakt.shared.name(one)
-        guard now || Date().timeIntervalSince(lastRead) > 60, playing == nil, provider == one, let held = accounts[one] else { return }
+        if people.isEmpty || now { Task { await meet() } }
+        guard now || Date().timeIntervalSince(lastRead) > 60, playing == nil, seat == one, let held = accounts[one.provider] else { return }
         lastRead = .now
         let before = edits
         // A service that hasn't taken every change yet would bring the old state back
         var reading:Reading?, trakt:Trakt.Held?
         if signedIn, await !Outbox.shared.holds(one,.account) {
-            do { reading = one == .nuvio ? try await Nuvio.shared.read(held.profile.id) : try await Stremio.shared.read() }
-            catch { signedIn = await one.hasPass() }
+            do { reading = one.provider == .nuvio ? try await Nuvio.shared.read(held.profile.id) : try await Stremio.shared.read() }
+            catch { signedIn = await one.provider.hasPass() }
         }
         if traktName != nil, await !Outbox.shared.holds(one,.trakt) { trakt = try? await Trakt.shared.read(one,since:held.traktStamp) }
-        guard reading != nil || trakt != nil, before == edits, playing == nil, provider == one, let current = accounts[one] else { return }
+        guard reading != nil || trakt != nil, before == edits, playing == nil, seat == one, let current = accounts[one.provider] else { return }
         let next = await Task.detached { [reading,trakt] in current.taking(reading,trakt) }.value
-        guard before == edits, playing == nil, provider == one else { return }
+        guard before == edits, playing == nil, seat == one else { return }
         account = next
         await loadResumes()
     }
     func leaveTrakt() async {
-        let one = provider
+        let one = seat
         await Outbox.shared.forget(one,.trakt)
         await Trakt.shared.leave(one)
-        guard provider == one else { return }
+        guard seat == one else { return }
         var next = account
         next.traktSeen = nil; next.traktList = nil; next.traktStamp = nil
         account = next
@@ -448,10 +488,14 @@ struct Resume:Identifiable {
         playing = PlayItem(movie:movie,episode:episode,streams:local(video).map { [$0] } ?? (coming(video) && !chosen ? [] : streams),chosen:chosen)
     }
     /// Keeps the next few episodes on the device, only where a small copy exists
-    func keepNext(_ movie:Movie,after episode:Episode?) async {
-        guard let all = movie.videos, downloads.rules.ahead > 0 else { return }
+    /// Says why when nothing was added.
+    @discardableResult func keepNext(_ movie:Movie,after episode:Episode?) async -> String? {
+        guard let all = movie.videos, downloads.rules.ahead > 0 else { return nil }
         let from = episode.flatMap { one in all.firstIndex { $0.id == one.id } }.map { $0+1 } ?? 0
-        await keep(movie,Array(all.dropFirst(from).filter { $0.aired && ($0.season ?? 0) > 0 }.prefix(downloads.rules.ahead)))
+        let next = Array(all.dropFirst(from).filter { $0.aired && ($0.season ?? 0) > 0 }.prefix(downloads.rules.ahead))
+        if await keep(movie,next) > 0 { return nil }
+        if let full = downloads.problem { downloads.problem = nil; return full }
+        return next.allSatisfy { downloads.item($0.id) != nil } ? "These are already in your downloads." : "No small copy was found. Use the arrow beside an episode to pick one."
     }
     @discardableResult func keep(_ movie:Movie,_ episodes:[Episode]) async -> Int {
         let rules = downloads.rules, sources = account.sources, rate = rules.rate(film:false)

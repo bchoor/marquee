@@ -40,6 +40,21 @@ import SwiftUI
         } catch { issue = "Couldn’t save changes. Your previous list is unchanged." }
         return false
     }
+    /// A channel, ready to play: every copy goes to the player, best first
+    nonisolated static func item(_ channel:LiveChannel) -> PlayItem {
+        let sources = channel.copies.map { copy in
+            var source = Stream(url:copy.channel.url,label:channel.name)
+            source.lines = copy.lines > 0 ? copy.lines : nil
+            return source
+        }
+        return PlayItem(movie:Movie(id:channel.id.uuidString,type:"tv",name:channel.name),streams:sources,live:true)
+    }
+    /// A channel and the others in its group, with what is on
+    nonisolated static func around(_ id:String,_ feeds:[TVFeed],_ sources:[Source]) async -> (mine:LiveRow?,others:[LiveRow]) {
+        let all = await page(feeds,sources,LiveQuery()).rows
+        guard let mine = all.first(where:{ $0.id.uuidString == id }) else { return (nil,[]) }
+        return (mine,all.filter { $0.channel.groups.contains(mine.channel.group) && $0.id != mine.id })
+    }
     nonisolated static func page(_ feeds:[TVFeed],_ sources:[Source],_ query:LiveQuery) async -> LivePage {
         await LivePage.make(feeds,manual:sources.enumerated().compactMap { index,source in
             guard let url = M3U.address(source.url) else { return nil }
@@ -189,15 +204,8 @@ struct LiveGuide:View {
         let revision:Int
         let direct:[Source]
     }
-    /// Every copy goes to the player, best first.
     private func open(_ channel:LiveChannel) {
-        let sources = channel.copies.map { copy in
-            var source = Stream(url:copy.channel.url,label:channel.name)
-            source.lines = copy.lines > 0 ? copy.lines : nil
-            return source
-        }
-        let movie = Movie(id:channel.id.uuidString,type:"tv",name:channel.name)
-        store.playing = PlayItem(movie:movie,streams:sources,live:true)
+        store.playing = LiveModel.item(channel)
     }
     private func row(_ item:LiveRow) -> some View {
         let channel = item.channel
