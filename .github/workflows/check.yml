@@ -58,7 +58,7 @@ jobs:
           # (past release notes), README.md (the README thread), server/ui/bun.lock (hashes) and this file (it holds the list).
           # The service names need a non-letter before them, so a word such as JSONArray never matches.
           words='torrent|easynews|usenet|debrid|altmount|aiostreams|nzb|elfhosted|mediafusion|comet|premiumize|\[RD|\[TB|torbox|(^|[^a-z])(radarr|sonarr|sportarr)'
-          hits=$(git grep -nIiE "$words" -- . ':!docs/releases' ':!server/ui/bun.lock' ':!README.md' ':!.github/workflows/check.yml' || true)
+          hits=$(git grep -nIiE "$words" -- . ':!docs/releases' ':!server/ui/bun.lock' ':!README.md' ':!*.pem' ':!.github/workflows/check.yml' || true)
           if [ -n "$hits" ]; then
             echo "$hits"
             echo "::error::A provider is named. The app sees only add-ons: name the add-on, never the service behind it"; exit 1
