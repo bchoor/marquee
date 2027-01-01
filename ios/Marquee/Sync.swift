@@ -17,6 +17,7 @@ struct Change:Codable,Sendable,Identifiable {
     /// Milliseconds: the place, the length and when it happened
     var time = 0.0, length = 0.0
     var at = Date().timeIntervalSince1970*1000
+    var seat:Seat { Seat(provider:provider,profile:profile) }
     var place:Bool { what == .started || what == .spot || what == .finished }
 }
 
@@ -27,13 +28,13 @@ actor Outbox {
     private lazy var waiting:[Change] = (try? Data(contentsOf:file)).flatMap { try? JSONDecoder().decode([Change].self,from:$0) } ?? []
     private var running:Task<Void,Never>?
 
-    private static func slot(_ one:Change) -> String { one.to == .trakt ? Trakt.slot(one.provider) : one.provider.pass }
+    private static func slot(_ one:Change) -> String { one.to == .trakt ? Trakt.slot(one.seat) : one.provider.pass }
     func add(_ some:[Change]) async {
         for one in some {
             // Trakt is optional. The account's own changes wait for a new sign-in
             if one.to == .trakt { do { guard try await Vault.shared.pass(Self.slot(one)) != nil else { continue } } catch {} }
             // Only the newest place in a title matters
-            if one.place { waiting.removeAll { $0.to == one.to && $0.provider == one.provider && $0.movie.id == one.movie.id && ($0.what == .spot || $0.what == .started) } }
+            if one.place { waiting.removeAll { $0.to == one.to && $0.seat == one.seat && $0.movie.id == one.movie.id && ($0.what == .spot || $0.what == .started) } }
             waiting.append(one)
         }
         store()
@@ -42,8 +43,9 @@ actor Outbox {
         try? FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
         try? JSONEncoder().encode(waiting).write(to:file,options:.atomic)
     }
-    func forget(_ one:Provider,_ to:Change.Target? = nil) { waiting.removeAll { $0.provider == one && (to == nil || $0.to == to) }; store() }
-    func holds(_ one:Provider,_ to:Change.Target) -> Bool { waiting.contains { $0.provider == one && $0.to == to } }
+    func forget(_ one:Provider) { waiting.removeAll { $0.provider == one }; store() }
+    func forget(_ one:Seat,_ to:Change.Target) { waiting.removeAll { $0.seat == one && $0.to == to }; store() }
+    func holds(_ one:Seat,_ to:Change.Target) -> Bool { waiting.contains { $0.seat == one && $0.to == to } }
     /// Sends what waits, oldest first. A service that fails for now keeps the rest of its changes
     func flush(_ sources:[Provider:[Source]]) async {
         let before = running

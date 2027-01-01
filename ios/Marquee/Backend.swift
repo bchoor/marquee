@@ -34,6 +34,9 @@ actor Vault {
     }
     func load(_ source:Provider) throws -> Account? { try read(source.slot) }
     func save(_ account: Account?,_ source:Provider) throws { try write(account,source.slot) }
+    /// The account's other profiles as this device last had them
+    func others() throws -> [Int:Account] { try read("other-profiles") ?? [:] }
+    func save(others:[Int:Account]) throws { try write(others.isEmpty ? nil : others,"other-profiles") }
     func pass(_ slot:String) throws -> Pass? { try read("pass-"+slot) }
     func keep(_ pass:Pass?,_ slot:String) throws { try write(pass,"pass-"+slot) }
 }

@@ -153,7 +153,7 @@ actor Nuvio {
         guard let ticket = tickets.first else { throw URLError(.badServerResponse) }
         return ticket
     }
-    func waitForApproval(_ ticket: Ticket) async throws -> ([Profile],Set<Int>) {
+    func waitForApproval(_ ticket: Ticket) async throws -> [Profile] {
         struct Poll: Decodable { let status: String }
         let deadline = Date().addingTimeInterval(600)
         while Date() < deadline {
@@ -166,31 +166,49 @@ actor Nuvio {
             var pass = try Grant.read(data)
             pass.key = key
             try await Vault.shared.keep(pass,Self.fresh)
-            let profiles: [Profile] = try await rpc(Self.fresh,"sync_pull_profiles")
-            let locks: [Lock] = try await rpc(Self.fresh,"sync_pull_profile_locks")
-            guard !profiles.isEmpty else { throw URLError(.zeroByteResource) }
-            return (profiles.sorted { $0.id < $1.id },Set(locks.filter(\.pin_enabled).map(\.profile_index)))
+            return try await people(Self.fresh)
         }
         throw URLError(.timedOut)
     }
-    func load(_ profile: Profile, pin: String?) async throws -> Account {
-        let slot = Self.fresh
-        if let pin {
-            struct Unlock: Decodable { let unlocked: Bool }
-            let checks: [Unlock] = try await rpc(slot,"verify_profile_pin",["p_profile_id":profile.id,"p_pin":pin])
-            guard checks.first?.unlocked == true else { throw URLError(.userAuthenticationRequired) }
+    /// The account's profiles in its own order, with their pictures and who needs a PIN
+    func people(_ slot:String = Nuvio.kept) async throws -> [Profile] {
+        struct Picture:Decodable { let id:String; let storage_path:String? }
+        let profiles: [Profile] = try await rpc(slot,"sync_pull_profiles")
+        let locks: [Lock] = try await rpc(slot,"sync_pull_profile_locks")
+        guard !profiles.isEmpty else { throw URLError(.zeroByteResource) }
+        let locked = Set(locks.filter(\.pin_enabled).map(\.profile_index))
+        let stock:[Picture] = profiles.contains { $0.avatar_url?.hasPrefix("http") != true && $0.avatar_id != nil } ? (try? await rpc(slot,"get_avatar_catalog")) ?? [] : []
+        return profiles.sorted { $0.id < $1.id }.map { one in
+            var one = one
+            one.locked = locked.contains(one.id)
+            if one.avatar_url?.hasPrefix("http") != true {
+                one.avatar_url = stock.first { $0.id == one.avatar_id }?.storage_path.map { $0.hasPrefix("http") ? $0 : host+"/storage/v1/object/public/avatars/"+$0.trimmingCharacters(in:CharacterSet(charactersIn:"/")) }
+            }
+            return one
+        }
+    }
+    struct Refusal:Error { let wait:Int }
+    /// A profile with its add-ons, list and places. A new sign-in is kept for good once its first profile opens
+    func load(_ profile: Profile, pin: String?, fresh:Bool) async throws -> Account {
+        let slot = fresh ? Self.fresh : Self.kept
+        if profile.locked == true {
+            struct Unlock: Decodable { let unlocked: Bool; let retry_after_seconds:Int? }
+            let checks: [Unlock] = try await rpc(slot,"verify_profile_pin",["p_profile_id":profile.id,"p_pin":pin ?? ""])
+            guard checks.first?.unlocked == true else { throw Refusal(wait:checks.first?.retry_after_seconds ?? 0) }
         }
         let owner: String = try await rpc(slot,"get_sync_owner")
-        guard let owner = owner.addingPercentEncoding(withAllowedCharacters:.alphanumerics.union(CharacterSet(charactersIn:"-"))) else { throw URLError(.badURL) }
+        guard let asked = owner.addingPercentEncoding(withAllowedCharacters:.alphanumerics.union(CharacterSet(charactersIn:"-"))) else { throw URLError(.badURL) }
         let index = profile.uses_primary_addons == true ? 1 : profile.id
-        let path = "/rest/v1/addons?select=url,name,enabled,sort_order&user_id=eq.\(owner)&profile_id=eq.\(index)&order=sort_order.asc"
+        let path = "/rest/v1/addons?select=url,name,enabled,sort_order&user_id=eq.\(asked)&profile_id=eq.\(index)&order=sort_order.asc"
         let rows = try JSONDecoder().decode([Source].self,from:try await signed(slot,path,nil))
         let now = try await read(profile.id,slot)
         // Signed in for good: changes go back with this pass from here on
-        try await Vault.shared.keep(try await keys.pass(slot),Self.kept)
-        try await Vault.shared.keep(nil,slot)
+        if fresh {
+            try await Vault.shared.keep(try await keys.pass(slot),Self.kept)
+            try await Vault.shared.keep(nil,slot)
+        }
         return Account(profile:profile, sources:rows.filter { $0.enabled != false }, saved:now.saved,
-                       progress:now.progress, recent:[], watched:now.watched)
+                       progress:now.progress, recent:[], watched:now.watched, owner:owner)
     }
     func read(_ profile:Int,_ slot:String = Nuvio.kept) async throws -> Reading {
         var out = Reading(), library = [LibraryEntry]()
@@ -407,13 +425,13 @@ actor Stremio {
     }
 }
 
-/// One Trakt sign-in per account on this device. The household's own Trakt app is named in Settings or at build time.
+/// One Trakt sign-in per profile on this device. The household's own Trakt app is named in Settings or at build time.
 actor Trakt {
     static let shared = Trakt()
     struct Code:Decodable,Sendable { let device_code,user_code,verification_url:String; let interval:Double?; let expires_in:Double? }
     private let host = Wires.host("https://api.trakt.tv","trakt")
     private let keys = Keyring()
-    static func slot(_ one:Provider) -> String { "trakt-"+one.slot }
+    static func slot(_ one:Seat) -> String { "trakt-"+one.provider.slot+(one.provider == .nuvio ? "-\(one.profile)" : "") }
     static let built = Bundle.main.object(forInfoDictionaryKey:"TraktClientID") as? String ?? ""
     private var client:String { let typed = UserDefaults.standard.string(forKey:"trakt.client") ?? ""; return typed.isEmpty ? Self.built : typed }
 
@@ -428,7 +446,7 @@ actor Trakt {
         if let access { headers["Authorization"] = "Bearer "+access }
         return try await Wires.ask(method,host+path,headers,body)
     }
-    private func signed(_ one:Provider,_ method:String,_ path:String,_ body:[String:Any]? = nil) async throws -> Data {
+    private func signed(_ one:Seat,_ method:String,_ path:String,_ body:[String:Any]? = nil) async throws -> Data {
         let slot = Self.slot(one), pass = try await keys.pass(slot)
         var (code,data) = try await call(method,path,body,pass.access)
         if code == 401 {
@@ -448,7 +466,7 @@ actor Trakt {
         return try JSONDecoder().decode(Code.self,from:data)
     }
     /// The account's name once the code is approved
-    func finish(_ code:Code,_ one:Provider) async throws -> String {
+    func finish(_ code:Code,_ one:Seat) async throws -> String {
         let deadline = Date().addingTimeInterval(code.expires_in ?? 600)
         while Date() < deadline {
             try await Task.sleep(for:.seconds(max(1,code.interval ?? 5)))
@@ -465,8 +483,8 @@ actor Trakt {
         }
         throw URLError(.timedOut)
     }
-    func name(_ one:Provider) async -> String? { (try? await Vault.shared.pass(Self.slot(one)))?.name }
-    func leave(_ one:Provider) async {
+    func name(_ one:Seat) async -> String? { (try? await Vault.shared.pass(Self.slot(one)))?.name }
+    func leave(_ one:Seat) async {
         let pass = try? await Vault.shared.pass(Self.slot(one))
         try? await Vault.shared.keep(nil,Self.slot(one))
         if let pass, let body = try? await app(["token":pass.access]) { _ = try? await call("POST","/oauth/revoke",body,nil) }
@@ -483,7 +501,7 @@ actor Trakt {
     }
     struct Held:Sendable { let stamp:String; let seen:Set<String>; let list:[Movie]; let whole:Bool }
     /// Marks and the watchlist, or nil when nothing changed there since `stamp`
-    func read(_ one:Provider,since stamp:String?) async throws -> Held? {
+    func read(_ one:Seat,since stamp:String?) async throws -> Held? {
         struct Activity:Decodable { let all:String? }
         struct Row:Decodable {
             struct Spot:Decodable { let season,number:Int? }
@@ -510,7 +528,7 @@ actor Trakt {
         let film = one.movie.type == "movie", ids = ["ids":["imdb":one.movie.id]]
         guard one.movie.id.hasPrefix("tt") else { return }
         let title:[String:Any] = [film ? "movies" : "shows":[ids]]
-        func post(_ path:String,_ body:[String:Any]) async throws { _ = try await signed(one.provider,"POST",path,body) }
+        func post(_ path:String,_ body:[String:Any]) async throws { _ = try await signed(one.seat,"POST",path,body) }
         if one.what == .listed { return try await post("/sync/watchlist",title) }
         if one.what == .unlisted { return try await post("/sync/watchlist/remove",title) }
         if one.what == .dropped { return try await unpause(one,whole:true) }
@@ -537,9 +555,9 @@ actor Trakt {
     private func unpause(_ one:Change,whole:Bool) async throws {
         struct Row:Decodable { struct Spot:Decodable { let season,number:Int? }; let id:Int; let movie,show:Title?; let episode:Spot? }
         let kind = one.movie.type == "movie" ? "movies" : "episodes"
-        let rows = try JSONDecoder().decode([Row].self,from:try await signed(one.provider,"GET","/sync/playback/\(kind)?limit=200"))
+        let rows = try JSONDecoder().decode([Row].self,from:try await signed(one.seat,"GET","/sync/playback/\(kind)?limit=200"))
         for row in rows where (row.movie ?? row.show)?.ids?.imdb == one.movie.id && (whole || row.episode == nil || row.episode?.season == one.season && row.episode?.number == one.number) {
-            _ = try await signed(one.provider,"DELETE","/sync/playback/\(row.id)")
+            _ = try await signed(one.seat,"DELETE","/sync/playback/\(row.id)")
         }
     }
 }

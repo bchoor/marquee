@@ -16,9 +16,10 @@ struct SettingsScreen:View {
                 Group {
                     Section {
                         HStack(spacing:14) {
-                            Face(name:store.account.profile.name,size:48)
-                            VStack(alignment:.leading) { Text(store.account.profile.name).font(.headline); Text(store.provider.rawValue).font(.footnote).foregroundStyle(Look.muted) }
+                            Face(who:store.account.profile,size:48)
+                            VStack(alignment:.leading) { Text(store.account.profile.name).font(.headline); Text("Watching now · "+store.provider.rawValue).font(.footnote).foregroundStyle(Look.muted) }
                         }
+                        if store.people.count > 1 { NavigationLink("Switch profile") { WhoScreen(done:{ dismiss() }) }.accessibilityIdentifier("switch") }
                         Button("Switch or add an account") { dismiss(); store.choose() }
                         Button("Disconnect \(store.provider.rawValue)",role:.destructive) { leaving = true }.foregroundStyle(Look.warn)
                     }
@@ -81,7 +82,7 @@ private struct TraktScreen:View {
             message = ""
             do {
                 if !secret.isEmpty { try await Vault.shared.keep(Pass(access:secret),"trakt-app"); secret = "" }
-                let one = store.provider, made = try await Trakt.shared.begin()
+                let one = store.seat, made = try await Trakt.shared.begin()
                 code = made
                 _ = try await Trakt.shared.finish(made,one)
                 await store.refresh(now:true)

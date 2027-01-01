@@ -30,6 +30,8 @@ struct PlayerScreen:View {
     @State private var feedback = ""
     @State private var feedbackID = 0
     @State private var fill = false
+    /// An iPad's player fills the screen by its button. An iPhone's does when it lies down.
+    @State private var large = false
     @State private var peek = Peek()
     @State private var floating = Floating()
     @State private var hideAfter = Date.distantFuture
@@ -43,40 +45,24 @@ struct PlayerScreen:View {
     private var next:Episode? { store.after(item.movie,item.episode) }
     private var ending:Bool { engine.ready && engine.duration > 300 && engine.position > engine.duration*0.96 }
     private var showing:Bool { visible || voiceOver || dragging || floating.step == .on }
-    private var inset:CGFloat { PlayerChrome.top(height == .compact) }
+    private var inset:CGFloat { filled ? PlayerChrome.top(height == .compact) : 2 }
+    private var filled:Bool { Turning.possible ? height == .compact : large }
+    private var edges:Edge.Set { filled ? .all : [] }
 
     var body:some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if let feed = floating.feed { FilmFeedView(feed:feed).ignoresSafeArea().allowsHitTesting(false) }
-            CanvasView(surface:engine.surface,aspect:CGFloat(Double(engine.metrics["video-params/aspect"] ?? "") ?? 0),fill:fill)
-                .id(attempt).ignoresSafeArea().allowsHitTesting(false).opacity(floating.step == .on ? 0 : 1)
-            if nothing { trouble("No source found",item.live ? "" : "None of your add-ons has this one right now.") }
-            else if let failure = engine.failure { trouble("This one won’t play",failure) }
-            else if floating.step == .on {
-                // The floating window has its own controls
-                Button("Back to full screen") { floating.back() }.buttonStyle(QuietStyle()).frame(maxHeight:.infinity,alignment:.bottom).padding(.bottom,40).accessibilityIdentifier("unfloat")
-            } else if engine.ready {
-                touch.ignoresSafeArea().accessibilityHidden(true)
-                if showing { controls.transition(.opacity) }
-                if ahead.waiting || ahead.fetching { AheadNote(ahead:ahead) { ahead.go(engine) }.offset(y:90) }
-                else if engine.buffering { ProgressView().controlSize(.large).offset(y:70).allowsHitTesting(false) }
-                if engine.boosted || !feedback.isEmpty {
-                    Text(engine.boosted ? "2×" : feedback).font(.headline).padding(.horizontal,16).padding(.vertical,10)
-                        .background(Look.surface.opacity(0.9),in:Capsule()).offset(y:-90).allowsHitTesting(false)
+        GeometryReader { box in
+            VStack(spacing:0) {
+                stage.frame(maxWidth:.infinity).frame(height:filled ? nil : min(box.size.width*9/16,box.size.height*0.6)).zIndex(1)
+                if !filled, item.live {
+                    LiveBeneath(item:item,index:attempt.index) { i in engine.reset(); attempt = Try(video:item.video,index:i,settled:true) } tune: { other in floating.close(); engine.reset(); item = other; attempt = Try(video:other.video) }.equatable()
+                } else if !filled {
+                    Beneath(item:item,stream:stream,open:open) { change(to:$0) } leave: { movie in store.page = .home; store.asked = movie; dismiss() }.equatable()
                 }
-            } else { opening }
-        }
-        .animation(.easeOut(duration:0.18),value:showing)
-        .overlay(alignment:.top) {
-            VStack(spacing:12) {
-                toolbar
-                if showing, engine.ready, floating.step != .on, let news { news.allowsHitTesting(false) }
-                if !notice.isEmpty { Text(notice).font(.subheadline).padding(.horizontal,16).padding(.vertical,10).background(Look.surface.opacity(0.9),in:Capsule()).padding(.horizontal,20).allowsHitTesting(false).accessibilityIdentifier("notice") }
             }
         }
-        .overlay(alignment:.bottomTrailing) { if ending, let next { nextButton(next) } }
-        .foregroundStyle(Look.text).tint(Look.accent).preferredColorScheme(.dark).statusBarHidden(!showing || height == .compact).persistentSystemOverlays(showing ? .automatic : .hidden)
+        .background { (filled ? Color.black : Look.page).ignoresSafeArea() }
+        .background(alignment:.top) { Color.black.ignoresSafeArea() }
+        .foregroundStyle(Look.text).tint(Look.accent).preferredColorScheme(.dark).statusBarHidden(filled && (!showing || height == .compact)).persistentSystemOverlays(showing || !filled ? .automatic : .hidden)
         .sheet(item:$panel) { sheet($0) }
         .task(id:attempt) { await begin() }
         .task { await watch() }
@@ -114,6 +100,39 @@ struct PlayerScreen:View {
             try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
             if !item.live { Task { await store.loadResumes(); await store.refresh() } }
         }
+    }
+
+    private var stage:some View {
+        ZStack {
+            Color.black.ignoresSafeArea(edges:edges)
+            if let feed = floating.feed { FilmFeedView(feed:feed).ignoresSafeArea(edges:edges).allowsHitTesting(false) }
+            CanvasView(surface:engine.surface,aspect:CGFloat(Double(engine.metrics["video-params/aspect"] ?? "") ?? 0),fill:fill && filled)
+                .id(attempt).ignoresSafeArea(edges:edges).allowsHitTesting(false).opacity(floating.step == .on ? 0 : 1)
+            if nothing { trouble("No source found",item.live ? "" : "None of your add-ons has this one right now.") }
+            else if let failure = engine.failure { trouble("This one won’t play",failure) }
+            else if floating.step == .on {
+                // The floating window has its own controls
+                Button("Back to the player") { floating.back() }.buttonStyle(QuietStyle()).frame(maxHeight:.infinity,alignment:.bottom).padding(.bottom,40).accessibilityIdentifier("unfloat")
+            } else if engine.ready {
+                touch.ignoresSafeArea(edges:edges).accessibilityHidden(true)
+                if showing { controls.transition(.opacity) }
+                if ahead.waiting || ahead.fetching { AheadNote(ahead:ahead) { ahead.go(engine) }.offset(y:90) }
+                else if engine.buffering { ProgressView().controlSize(.large).offset(y:70).allowsHitTesting(false) }
+                if engine.boosted || !feedback.isEmpty {
+                    Text(engine.boosted ? "2×" : feedback).font(.headline).padding(.horizontal,16).padding(.vertical,10)
+                        .background(Look.surface.opacity(0.9),in:Capsule()).offset(y:-90).allowsHitTesting(false)
+                }
+            } else { opening }
+        }
+        .animation(.easeOut(duration:0.18),value:showing)
+        .overlay(alignment:.top) {
+            VStack(spacing:12) {
+                toolbar
+                if showing, engine.ready, floating.step != .on, let news { news.allowsHitTesting(false) }
+                if !notice.isEmpty { Text(notice).font(.subheadline).padding(.horizontal,16).padding(.vertical,10).background(Look.surface.opacity(0.9),in:Capsule()).padding(.horizontal,20).allowsHitTesting(false).accessibilityIdentifier("notice") }
+            }
+        }
+        .overlay(alignment:.bottomTrailing) { if ending, let next { nextButton(next) } }
     }
 
     // MARK: Flow
@@ -167,6 +186,18 @@ struct PlayerScreen:View {
         if attempt.index+1 < min(4,item.streams.count) { move(attempt.index+1) }
         else if let spare { move(spare.index,settled:true) }
     }
+    /// Another source picked by hand goes on from the same moment
+    private func change(to streams:[Stream]) {
+        let spot = engine.position > 0 ? engine.position : nil
+        remember(leaving:true)
+        floating.close()
+        engine.reset()
+        spare = nil
+        notice = ""
+        item.streams = streams
+        item.chosen = true
+        attempt = Try(video:item.video,again:attempt.again+1,start:spot,settled:true)
+    }
     private func again() {
         let spot = engine.position > 0 ? engine.position : nil
         engine.reset()
@@ -201,8 +232,6 @@ struct PlayerScreen:View {
         }
     }
     private func reveal() { visible = true; hideAfter = Date().addingTimeInterval(4) }
-    /// Too narrow for every button
-    private var upright:Bool { Turning.possible && height != .compact }
     private var fillName:String { fill ? "Fit" : "Fill" }
     private var fillIcon:String { fill ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward" }
     private func skip(_ seconds:Double) {
@@ -225,7 +254,7 @@ struct PlayerScreen:View {
     // MARK: Pieces
     private var opening:some View {
         ZStack {
-            Art(address:item.episode?.thumbnail ?? item.movie.background,pixels:1400).opacity(0.35).ignoresSafeArea()
+            Art(address:item.episode?.thumbnail ?? item.movie.background,pixels:1400).opacity(0.35).ignoresSafeArea(edges:edges)
             VStack(spacing:14) {
                 ProgressView().controlSize(.large)
                 Text(ahead.active || store.coming(item.video) && !item.chosen ? "Opening your download" : item.streams.isEmpty ? "Finding the best source for this \(Screen.here.name)" : "Opening").font(.subheadline)
@@ -252,20 +281,19 @@ struct PlayerScreen:View {
     private var toolbar:some View {
         HStack(spacing:12) {
             if showing || !engine.ready {
-                round("Close","xmark") { engine.hold(false); dismiss() }.accessibilityIdentifier("player-close")
-                VStack(alignment:.leading,spacing:1) {
+                round(filled ? "Close" : "Close player",filled ? "xmark" : "chevron.down") { engine.hold(false); dismiss() }.accessibilityIdentifier("player-close")
+                if filled { VStack(alignment:.leading,spacing:1) {
                     Text(item.movie.name).font(.headline).lineLimit(1)
                     if let episode = item.episode { Text(episode.code + " · " + episode.title).font(.subheadline).foregroundStyle(Look.muted).lineLimit(1) }
-                }.allowsHitTesting(false)
+                }.allowsHitTesting(false) }
                 Spacer(minLength:0)
                 if engine.ready, floating.step != .on {
                     if Floating.possible { round("Picture in Picture","pip.enter") { float() }.accessibilityIdentifier("float") }
-                    if !upright { round(fillName,fillIcon) { fill.toggle() } }
+                    if filled { round(fillName,fillIcon) { fill.toggle() } }
                     round("Audio and subtitles","captions.bubble") { panel = .tracks }.accessibilityIdentifier("tracks")
-                    if item.episode != nil { round("Episodes","list.bullet") { panel = .episodes } }
+                    if filled, item.episode != nil { round("Episodes","list.bullet") { panel = .episodes } }
                     if !item.live {
                         Menu {
-                            if upright { Button(fillName,systemImage:fillIcon) { fill.toggle() } }
                             Button("Speed",systemImage:"speedometer") { panel = .speed }
                             Button("Stats",systemImage:"chart.bar") { panel = .stats }
                         } label: {
@@ -290,29 +318,31 @@ struct PlayerScreen:View {
     private var controls:some View {
         ZStack {
             LinearGradient(colors:[.black.opacity(0.75),.clear,.clear,.black.opacity(0.8)],startPoint:.top,endPoint:.bottom)
-                .ignoresSafeArea().allowsHitTesting(false)
+                .ignoresSafeArea(edges:edges).allowsHitTesting(false)
             VStack {
                 Spacer()
-                if item.live { Label("Live",systemImage:"circle.fill").font(.footnote.bold()).foregroundStyle(Look.down).frame(height:64) }
-                else if engine.seekable { TravelBar(engine:engine,dragging:$dragging,peek:peek,ahead:ahead) }
-                else { Text("This source can’t be scrubbed").font(.footnote).foregroundStyle(Look.muted).frame(height:50) }
-                if Turning.possible {
-                    HStack { Spacer(); round(height == .compact ? "Leave full screen" : "Full screen",height == .compact ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { Turning.turn(to:height == .compact ? .portrait : Turning.sideways) }.accessibilityIdentifier("turn") }
-                }
-            }.padding(.horizontal,20)
-            HStack(spacing:36) {
-                if !item.live { round("Back 10 seconds","gobackward.10",size:56) { skip(-10) }.disabled(!engine.seekable) }
-                round(engine.playing ? "Pause" : "Play",engine.playing ? "pause.fill" : "play.fill",size:78) { engine.toggle() }
-                if !item.live { round("Forward 10 seconds","goforward.10",size:56) { skip(10) }.disabled(!engine.seekable) }
-            }.opacity(dragging ? 0 : 1)
+                HStack(spacing:14) {
+                    if item.live { Label("Live",systemImage:"circle.fill").font(.footnote.bold()).foregroundStyle(Look.down); Spacer() }
+                    else if engine.seekable { TravelBar(engine:engine,dragging:$dragging,peek:peek,ahead:ahead) }
+                    else { Text("This source can’t be scrubbed").font(.footnote).foregroundStyle(Look.muted); Spacer() }
+                    round(filled ? "Leave full screen" : "Full screen",filled ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",size:44) {
+                        if Turning.possible { Turning.turn(to:filled ? .portrait : Turning.sideways) } else { withAnimation(.easeInOut(duration:0.25)) { large.toggle() } }
+                    }.accessibilityIdentifier("turn")
+                }.frame(height:64)
+            }.padding(.horizontal,filled ? 20 : 12)
+            HStack(spacing:filled ? 36 : 28) {
+                if !item.live { round("Back 10 seconds","gobackward.10",size:filled ? 56 : 44) { skip(-10) }.disabled(!engine.seekable) }
+                round(engine.playing ? "Pause" : "Play",engine.playing ? "pause.fill" : "play.fill",size:filled ? 78 : 60) { engine.toggle() }
+                if !item.live { round("Forward 10 seconds","goforward.10",size:filled ? 56 : 44) { skip(10) }.disabled(!engine.seekable) }
+            }.opacity(dragging ? 0 : 1).offset(y:filled ? 0 : -4)
         }
     }
     private func nextButton(_ next:Episode) -> some View {
         Button { open(next) } label: { Label("Next: " + next.code,systemImage:"forward.end.fill") }
-            .buttonStyle(PlayStyle(wide:false)).padding(.trailing,24).padding(.bottom,96)
+            .buttonStyle(PlayStyle(wide:false)).padding(.trailing,filled ? 24 : 12).padding(.bottom,filled ? 96 : 62)
     }
     private var touch:VideoTouch {
-        VideoTouch(top:inset,aspect:CGFloat(Double(engine.metrics["video-params/aspect"] ?? "") ?? 0),fill:fill,shieldCenter:showing,toggle:{
+        VideoTouch(top:inset,aspect:CGFloat(Double(engine.metrics["video-params/aspect"] ?? "") ?? 0),fill:fill && filled,shieldCenter:showing,toggle:{
             if visible { visible = false } else { reveal() }
         },skip:skip,hold:{ state in
             if state == .began && !item.live { engine.hold(true) }

@@ -69,9 +69,11 @@ struct Art:View {
     var title = ""
     var pixels = 700
     var top = false
+    /// Nothing behind it until the picture comes
+    var clear = false
     @State private var image:UIImage?
     var body:some View {
-        Look.surface
+        (clear ? Color.clear : Look.surface)
             .overlay {
                 if let image {
                     Image(uiImage:image).resizable().scaledToFill().transition(.opacity)
