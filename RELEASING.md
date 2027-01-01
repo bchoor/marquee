@@ -16,6 +16,18 @@ Releases are cut by hand, with notes, whenever a batch of work is ready for the 
 3. The script opens the release PR (`version.txt` and `docs/releases/vX.Y.Z.md`), waits for Check, merges it, then runs the Build workflow on `main` with **release** ticked. That build tags the commit `vX.Y.Z` and publishes the GitHub release with the notes and both signed APKs attached: `marquee-arm32-vX.Y.Z.apk` (32-bit ARM: most TVs) and `marquee-arm64-vX.Y.Z.apk` (64-bit ARM). It refuses a version that isn't higher than `version.txt` or is already released. Don't push a tag.
 4. If the build fails after the merge, run the Build workflow on `main` with **release** ticked to re-try the cut.
 
+## Beta and public releases
+
+Two update channels, set per TV in Settings > App > Update channel:
+- **Stable** (default) follows public releases only. These are what people download from GitHub.
+- **Beta** also follows pre-releases, so a maintainer's own TVs get every build without adding to the public download counts.
+
+Every release is a beta by default: `tools/release.sh 0.2.88 notes.md` (or **release** in the Build workflow). Add `PUBLIC=1` (or tick **public**) to publish for everyone straight away. When a beta has proved itself, make it public with the same signed files, no rebuild:
+
+```
+gh release edit v0.2.88 --prerelease=false --latest
+```
+
 ## Notes shape
 
 Notes follow bchoor/hub's style:
