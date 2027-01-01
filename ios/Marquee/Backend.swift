@@ -143,7 +143,8 @@ actor API {
         for (source,_) in await offering("meta",sources,where:{ $0.supports("meta",type:type,id:id) }) {
             guard let answer: Result = try? await fetch(source,["meta",type,id]) else { continue }
             whole = whole?.filled(from:answer.meta) ?? answer.meta
-            if let whole, !whole.name.isEmpty, whole.background != nil, type != "series" || whole.videos?.isEmpty == false { break }
+            // Without a length, no file's size can be judged
+            if let whole, !whole.name.isEmpty, whole.background != nil, whole.minutes != nil, type != "series" || whole.videos?.isEmpty == false { break }
         }
         whole?.videos?.sort { ($0.season ?? 0,$0.number ?? 0) < ($1.season ?? 0,$1.number ?? 0) }
         return whole

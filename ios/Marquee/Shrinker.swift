@@ -9,6 +9,8 @@ import Libswresample
 /// Makes a smaller copy of a file on this device. The picture goes through the video chip both ways, whatever the container.
 enum Shrinker {
     struct Goal:Sendable { let gigabytesAnHour:Double }
+    /// How far over the goal a file may be before shrinking it is worth the battery and the lost detail
+    static let slack = 1.2
     enum Failure:Error { case cancelled, unsupported, broken(Int32) }
 
     private static let again = -EAGAIN, ended:Int32 = -541478725 // AVERROR_EOF
@@ -16,6 +18,17 @@ enum Shrinker {
     @discardableResult private static func check(_ code:Int32) throws -> Int32 {
         guard code >= 0 else { throw Failure.broken(code) }
         return code
+    }
+
+    /// Whether a file takes more space an hour than the goal allows. Blocks; yes when its length can't be read.
+    static func over(_ file:URL,_ gigabytesAnHour:Double) -> Bool {
+        var opened:UnsafeMutablePointer<AVFormatContext>?
+        guard avformat_open_input(&opened,file.path,nil,nil) >= 0 else { return true }
+        defer { avformat_close_input(&opened) }
+        guard let input = opened, avformat_find_stream_info(input,nil) >= 0, input.pointee.duration > 0,
+              let bytes = (try? file.resourceValues(forKeys:[.fileSizeKey]))?.fileSize else { return true }
+        let hours = Double(input.pointee.duration)/Double(AV_TIME_BASE)/3600
+        return Double(bytes)/1e9/hours > gigabytesAnHour*slack
     }
 
     /// Blocks until done. `step` gets the part done and says whether to go on.

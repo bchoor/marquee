@@ -22,7 +22,7 @@ struct Download:Codable,Identifiable,Equatable {
     var watched:Date?
     /// Kept until the person removes it
     var pinned = false
-    /// Gigabytes an hour to shrink to after the download
+    /// Gigabytes an hour it may take; nil keeps the file as it is
     var goal:Double?
     var shrunk:Double?
     /// What shrinking did
@@ -182,6 +182,7 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
     var problem:String?
     @ObservationIgnored private let desk = ShrinkDesk()
     @ObservationIgnored private var tries = [String:Int]()
+    @ObservationIgnored private var measuring = Set<String>()
     /// Shrinking is held back until there is power for it
     private(set) var resting = false
     static let rulesKey = "downloads.rules"
@@ -230,14 +231,14 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
             guard item(id) != nil else { Transfers.shared.delete([file]); return }
             change(id) { $0.state = $0.goal == nil ? .ready : .shrinking; $0.file = file; $0.bytes = size; $0.received = size; $0.link = nil; $0.agent = nil }
             tidy()
-            shrink()
+            measure(id)
         case .failed(let id,let why): change(id) { $0.state = .failed(why) }
         case .stopped(let id): change(id) { if $0.state == .running { $0.state = .paused } }
         }
     }
 
     /// Adds a copy, making room first. False when it can't fit without touching a kept one.
-    @discardableResult func add(_ movie:Movie,_ episode:Episode?,_ stream:Stream,size:CopySize,wifiOnly:Bool,shrinks:Bool = false) -> Bool {
+    @discardableResult func add(_ movie:Movie,_ episode:Episode?,_ stream:Stream,size:CopySize,wifiOnly:Bool,whole:Bool = false) -> Bool {
         let id = episode?.id ?? movie.id
         if let old = item(id), old.ready || old.state == .running || old.state == .shrinking { return true }
         remove(id)
@@ -250,7 +251,7 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         slim.videos = nil
         var item = Download(id:id,movie:slim,episode:episode,quality:stream.quality,picture:stream.picture,sound:stream.sound,
                             size:size,wifiOnly:wifiOnly,bytes:bytes,link:stream.url,agent:stream.userAgent)
-        if shrinks { item.goal = size.cap(Screen.here) }
+        if !whole { item.goal = size.cap(Screen.here) }
         items.insert(item,at:0)
         Transfers.shared.write(items)
         Transfers.shared.start(item)
@@ -279,6 +280,17 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
     func seen(_ id:String,_ done:Bool) { change(id) { $0.watched = done ? ($0.watched ?? Date()) : nil }; tidy() }
 
     // MARK: Shrinking
+    /// What a source says about a file can be wrong, so the size an hour is read from the file itself
+    private func measure(_ id:String) {
+        guard let item = item(id), item.state == .shrinking, let name = item.file, let goal = item.goal else { shrink(); return }
+        measuring.insert(id)
+        Task {
+            let over = await Task.detached(priority:.utility) { Shrinker.over(Transfers.folder.appending(path:name),goal) }.value
+            measuring.remove(id)
+            change(id) { if !over, $0.state == .shrinking { $0.state = .ready; $0.goal = nil } }
+            shrink()
+        }
+    }
     /// The app came to the front or went away
     func front(_ active:Bool) {
         if active { tidy(); shrink() } else { desk.leave() }
@@ -286,7 +298,7 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
     /// Takes the next copy that is waiting to be made smaller
     private func shrink() {
         guard loaded, desk.current == nil, UIApplication.shared.applicationState != .background,
-              let item = items.last(where:{ $0.state == .shrinking }), let goal = item.goal else { return }
+              let item = items.last(where:{ $0.state == .shrinking && !measuring.contains($0.id) }), let goal = item.goal else { return }
         resting = !ShrinkDesk.power
         guard !resting else { return }
         let id = item.id

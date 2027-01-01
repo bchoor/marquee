@@ -156,7 +156,7 @@ struct KeepSheet:View {
     @Environment(\.dismiss) private var dismiss
     @State private var finder = Finder()
     @State private var picks = [CopySize:Stream]()
-    @State private var closest:Stream?
+    @State private var closest = [CopySize:Stream]()
     @State private var size = CopySize.balanced
     @State private var wifi = true
     @State private var pinned = false
@@ -164,16 +164,17 @@ struct KeepSheet:View {
     @State private var choosing = false
     @State private var ready = false
     @State private var whole = false
-    private var chosen:Stream? { other ?? picks[size] ?? (picks.isEmpty ? closest : nil) }
-    private var small:Bool { !picks.isEmpty && other == nil }
-    /// What the file would weigh after shrinking, when that is worth doing
-    private func shrunk(_ stream:Stream,_ size:CopySize) -> Int64? {
-        guard !small, let bytes = stream.byteCount, let minutes = item.movie.minutes else { return nil }
-        let after = Int64(size.cap(Screen.here)*Double(minutes)/60*1e9)
-        return after*3/2 < bytes ? after : nil
+    /// The file behind a size: one that fits it, or the one to shrink to it
+    private func base(_ size:CopySize) -> Stream? { other ?? picks[size] ?? closest[size] }
+    private var chosen:Stream? { base(size) }
+    private var small:Bool { other == nil && picks[size] != nil }
+    /// Whether the file is enough over the size to make it smaller. One of unknown length is measured once it is here.
+    private func over(_ stream:Stream,_ size:CopySize) -> Bool {
+        stream.mbps(item.movie.minutes).map { $0 > Purpose.keep(size).cap(Screen.here)*Shrinker.slack } ?? true
     }
-    private var sizes:[CopySize] { chosen.map { one in CopySize.allCases.filter { shrunk(one,$0) != nil } } ?? [] }
-    private var shrinks:Bool { !whole && sizes.contains(size) }
+    /// What the size comes to for this title, when its length is known
+    private func goal(_ size:CopySize) -> Int64? { item.movie.minutes.map { Int64(size.cap(Screen.here)*Double($0)/60*1e9) } }
+    private var shrinks:Bool { !whole && !small && chosen.map { over($0,size) } == true }
     var body:some View {
         let keeper = store.downloads
         ScrollView {
@@ -190,7 +191,7 @@ struct KeepSheet:View {
                 if let old = keeper.item(item.id) { existing(old) }
                 else if !ready { HStack(spacing:10) { ProgressView(); Text("Looking for a small copy") }.frame(maxWidth:.infinity).padding(40) }
                 else if choosing {
-                    SourceList(finder:finder,movie:item.movie,titled:false) { other = $0.first; choosing = false }
+                    SourceList(finder:finder,movie:item.movie,titled:false) { other = $0.first; whole = false; choosing = false }
                 } else if let chosen { offer(chosen) }
                 else { Notice(icon:"arrow.down.to.line",title:"Nothing to download",text:"None of your add-ons has a file of this one.") }
             }.padding(20)
@@ -216,14 +217,13 @@ struct KeepSheet:View {
             for one in CopySize.allCases {
                 let ranked = await finder.rank(.keep(one),item.movie.minutes)
                 picks[one] = ranked.best.first
-                if one == .balanced { closest = ranked.closest }
+                closest[one] = ranked.closest
             }
-            if picks[size] == nil, let first = CopySize.allCases.first(where:{ picks[$0] != nil }) { size = first }
             ready = true
         }
     }
     private func add(_ stream:Stream) {
-        guard store.downloads.add(item.movie,item.episode,stream,size:size,wifiOnly:wifi,shrinks:shrinks) else { return }
+        guard store.downloads.add(item.movie,item.episode,stream,size:size,wifiOnly:wifi,whole:whole) else { return }
         if pinned { store.downloads.pin(item.id) }
         dismiss()
     }
@@ -231,21 +231,21 @@ struct KeepSheet:View {
         HStack(spacing:14) {
             Image(systemName:small ? "checkmark" : "exclamationmark.triangle").font(.headline).foregroundStyle(small ? Look.go : Look.warn)
             VStack(alignment:.leading,spacing:2) {
-                Text(small ? "A small copy already exists" : other != nil ? "Your pick" : "Every copy is big").font(.headline).foregroundStyle(small ? Look.go : Look.warn)
+                Text(small ? "A small copy already exists" : other != nil ? "Your pick" : "No copy is this small").font(.headline).foregroundStyle(small ? Look.go : Look.warn)
                 Text(small ? "It downloads as it is, with almost no battery used." : shrinks ? "It downloads whole, then this \(Screen.here.name) makes it smaller. That takes a while and uses battery." : other != nil ? "This is the file that will be saved." : "This is the smallest one that plays here.").font(.footnote)
             }
             Spacer(minLength:0)
         }.padding(14).background(small ? Look.goBack : Look.raised,in:RoundedRectangle(cornerRadius:16))
-        if small {
-            ForEach(CopySize.allCases,id:\.self) { one in
-                if let stream = picks[one] { choice(one.rawValue,about(stream),stream.byteCount.map(gigabytes),size == one) { size = one } }
+        ForEach(CopySize.allCases,id:\.self) { one in
+            if let stream = base(one) {
+                if other == nil && picks[one] != nil {
+                    choice(one.rawValue,about(stream),stream.byteCount.map(gigabytes),!whole && size == one) { size = one; whole = false }
+                } else if over(stream,one) {
+                    choice(one.rawValue,"Shrunk here to 1080p or less",goal(one).map { "About " + gigabytes($0) } ?? String(format:"%.1f GB an hour",one.cap(Screen.here)),shrinks && size == one) { size = one; whole = false }
+                }
             }
-        } else {
-            ForEach(sizes,id:\.self) { one in
-                choice(one.rawValue,"Shrunk here to 1080p or less",shrunk(chosen,one).map { "About " + gigabytes($0) },shrinks && size == one) { size = one; whole = false }
-            }
-            choice(sizes.isEmpty ? chosen.label : "As it is",about(chosen),chosen.byteCount.map(gigabytes),!shrinks) { whole = true }
         }
+        if !small { choice("As it is",about(chosen),chosen.byteCount.map(gigabytes),!shrinks) { whole = true } }
         Panel(fill:Look.raised) {
             Setting(title:"Keep it") {
                 Picker("Keep it",selection:$pinned) {
@@ -255,7 +255,7 @@ struct KeepSheet:View {
             }
             Setting(title:"Wi-Fi only") { Toggle("Wi-Fi only",isOn:$wifi).labelsHidden().tint(Look.accent) }
         }
-        let keeper = store.downloads, after = keeper.used + keeper.onTheWay + ((shrinks ? shrunk(chosen,size) : nil) ?? chosen.byteCount ?? 0)
+        let keeper = store.downloads, after = keeper.used + keeper.onTheWay + ((shrinks ? goal(size) : nil) ?? chosen.byteCount ?? 0)
         VStack(spacing:8) {
             HStack { Text("Marquee’s space on this \(Screen.here.name)"); Spacer(); Text("\(gigabytes(after)) of \(keeper.rules.limit) GB after this").fontWeight(.semibold) }.font(.footnote)
             Bar(value:Double(after)/Double(keeper.limit),height:7)

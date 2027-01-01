@@ -43,7 +43,7 @@ Connect Stremio or Nuvio on first launch and approve the code shown on the servi
 `Ranking.swift` scores each source for the device in hand. It weighs how sharp the picture is on this screen, how heavy it is, and whether the device decodes it.
 
 - To watch: up to 12 Mbps counts on Wi-Fi, 5 on cellular.
-- To keep: a size per hour, smaller on iPhone than on iPad. Smaller, Balanced and Sharper move it.
+- To keep: a size per hour, smaller on iPhone than on iPad. Smaller, Balanced and Sharper move it. A file whose length isn't known never counts as small, and a finished download is measured against the size again.
 - The best few show first. Everything lists the rest, grouped by why they were left out.
 
 If a source never shows a picture, the player tries the next best one, up to three.
