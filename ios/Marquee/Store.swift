@@ -95,6 +95,8 @@ struct Resume:Identifiable {
     var asked:Movie?
     var playing:PlayItem?
     let downloads = Shelfkeeper()
+    /// Each title's sources filter, until the app closes
+    var sifts = [String:Sift]()
     private var whole = [String:Movie]()
     private var saving:Task<Void,Never>?
     /// The account's service still takes changes from this device

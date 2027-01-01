@@ -44,7 +44,7 @@ struct TitleScreen:View {
                 }
             }.padding(.bottom,40)
         }
-        .scrollIndicators(.hidden).ignoresSafeArea(edges:.top).background(Look.page)
+        .scrollIndicators(.hidden).scrollDismissesKeyboard(.immediately).ignoresSafeArea(edges:.top).background(Look.page)
         .onGeometryChange(for:Bool.self) { $0.size.width > 860 } action: { wide = $0 }
         .toolbarBackground(.hidden,for:.navigationBar)
         .toolbar {
@@ -63,7 +63,7 @@ struct TitleScreen:View {
             ScrollView { VStack(spacing:16) {
                 SheetTitle(title:"Sources")
                 SourceList(finder:finder,movie:movie,titled:false) { stream in sources = false; store.play(movie,picked,stream,chosen:true) }
-            }.padding(20) }.background(Look.surface).presentationDetents([.large]).presentationBackground(Look.surface)
+            }.padding(20) }.scrollDismissesKeyboard(.immediately).background(Look.surface).presentationDetents([.large]).presentationBackground(Look.surface)
         }
         .sheet(item:$keeping) { KeepSheet(item:$0) }
         .task {

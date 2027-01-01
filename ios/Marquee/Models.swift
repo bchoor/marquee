@@ -215,6 +215,9 @@ struct Stream: Identifiable {
     var file = ""
     var byteCount: Int64?
     var badges = [String]()
+    /// Where the picture was taken from, and which cut it is, when the source says
+    var origin:String?
+    var edition:String?
     var runtime: String?
     var rate: String?
     /// What the add-on says about languages, and what the file turned out to have
@@ -279,13 +282,15 @@ struct Stream: Identifiable {
                         (#"\bTHEATRICAL\b"#,"Theatrical"),(#"\bFINAL[ .-]CUT\b"#,"Final Cut"),(#"\bUNRATED\b"#,"Unrated")]
         if let edition = editions.first(where:{ has($0.0) })?.1 {
             badges.append(edition.uppercased())
+            self.edition = ["Extended","Director's Cut","Theatrical"].contains(edition) ? edition : "Other"
         }
         if has(#"\bREMASTERED\b"#) { badges.append("REMASTERED") }
-        if has(#"\bIMAX\b"#) { badges.append("IMAX") }
+        if has(#"\bIMAX\b"#) { badges.append("IMAX"); edition = edition ?? "IMAX" }
         let origins = [(#"\bREMUX\b"#,"Remux"),(#"\b(BLU[ .-]?RAY|BDRIP)\b"#,"Blu-ray"),
                        (#"\bWEB[ .-]?RIP\b"#,"WEBRip"),(#"\bWEB([ .-]?DL)?\b"#,"WEB-DL"),(#"\bHDTV\b"#,"HDTV")]
         if let origin = origins.first(where:{ has($0.0) })?.1 {
             remux = origin == "Remux"
+            self.origin = origin
             badges.append(origin.hasPrefix("WEB") ? "WEB" : origin.uppercased())
         }
         if let bytes, bytes > 0 {

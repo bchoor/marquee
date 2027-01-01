@@ -42,6 +42,8 @@ Connect Stremio or Nuvio on first launch and approve the code shown on the servi
 
 `Ranking.swift` scores each source for the device in hand. Sources in your audio language come first, then the ones that are ready to play, then the score. The score weighs how sharp the picture is on this screen, how heavy it is, and whether the device decodes it.
 
+`Sift.swift` is the sources filter: search words and one token per group, as on the TV, plus whether a source plays at once. Any tick in a group will do, and every group with ticks has to agree. It looks at all sources and keeps the ranking's order.
+
 - To watch: up to 12 Mbps counts on Wi-Fi, 5 on cellular.
 - To keep: gigabytes an hour, from 0.35 to 3. Episodes and movies each have their own, set in Storage, and one download can have another. On iPhone episodes start at 0.7 and movies at 1.2. A file whose length isn't known never counts as small, and a finished download is measured against the size again.
 - The best few show first. Everything lists the rest, grouped by why they were left out.

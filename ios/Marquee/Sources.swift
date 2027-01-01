@@ -39,13 +39,23 @@ struct SourceList:View {
     @State private var more = false
     @State private var open = Set<Ranked.Group>()
     @State private var notes = false
+    /// The filter stays with the title: every episode and the download sheet share it
+    private var sift:Binding<Sift> { Binding(get:{ store.sifts[movie.id] ?? Sift() },set:{ store.sifts[movie.id] = $0 }) }
+    @State private var sifted = Sift.Result()
+    @State private var done:Ask?
+    private struct Ask:Equatable { let sift:Sift, list:UUID }
     var body:some View {
-        let ranked = finder.ranked, name = Screen.here.name
+        let ranked = finder.ranked, name = Screen.here.name, sift = self.sift.wrappedValue
+        let ask = Ask(sift:sift,list:ranked.stamp)
         VStack(alignment:.leading,spacing:12) {
             if titled { Text("Sources").font(.title3.bold()) }
-            Segments(options:[(false,"For this \(name) · \(ranked.best.count)"),(true,"Everything · \(ranked.count)")],picked:$everything)
+            if ranked.count > 0 { SiftBar(sift:self.sift,result:sifted) }
+            if !sift.on { Segments(options:[(false,"For this \(name) · \(ranked.best.count)"),(true,"Everything · \(ranked.count)")],picked:$everything) }
             if finder.busy { HStack(spacing:8) { ProgressView().controlSize(.small); Text("Asking your add-ons") }.font(.footnote).foregroundStyle(Look.muted) }
-            if everything {
+            if sift.on {
+                Text(sifted.left.isEmpty ? done == ask && !finder.busy ? "No source matches all of this." : " " : "\(sifted.left.count) of \(ranked.count), best for this \(name) first").font(.footnote).foregroundStyle(Look.muted)
+                rows(sifted.left,ranked)
+            } else if everything {
                 rows(ranked.all,ranked)
             } else {
                 if !ranked.best.isEmpty {
@@ -59,7 +69,13 @@ struct SourceList:View {
             }
             if store.cellular, note == nil { Label("On cellular, the limit is 5 Mbps.",systemImage:"antenna.radiowaves.left.and.right").font(.footnote).foregroundStyle(Look.muted) }
             if !finder.busy && !finder.notes.isEmpty { answers }
-        }.onAppear { if note != nil { more = true; open = [.big] } }
+        }
+        .onAppear { if note != nil { more = true; open = [.big] } }
+        .task(id:ask) {
+            let all = ranked.all
+            let now = await Task.detached(priority:.userInitiated) { sift.run(all) }.value
+            if !Task.isCancelled { sifted = now; done = ask }
+        }
     }
     private func rows(_ streams:[Stream],_ ranked:Ranked) -> some View {
         LazyVStack(spacing:8) {
@@ -129,13 +145,15 @@ struct SourceCard:View {
                     if best { Tag(text:"BEST FIT",fill:Look.peach,ink:Look.ink) }
                     let n = stream.label.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff }
                     Tag(text:stream.label.uppercased(),fill:Look.addons[n % Look.addons.count])
-                    if stream.wait == .instant { Image(systemName:"bolt.fill").font(.caption2).foregroundStyle(Look.warn) }
-                    if stream.wait == .download { Image(systemName:"hourglass").font(.caption2).foregroundStyle(Look.muted) }
                     Spacer(minLength:0)
                     Text(stream.byteCount.map(gigabytes) ?? "Size unknown").font(.subheadline.weight(.semibold)).lineLimit(1).layoutPriority(1)
                 }
                 Text(verbatim:stream.file.isEmpty ? "Unnamed file" : stream.file).font(.footnote).lineLimit(1).truncationMode(.middle)
-                Text(facts).font(.caption).foregroundStyle(Look.muted).lineLimit(1)
+                HStack(spacing:5) {
+                    Image(systemName:stream.wait.icon).foregroundStyle(stream.wait.tint)
+                    Text(stream.wait.name).fontWeight(.semibold).foregroundStyle(stream.wait.tint).layoutPriority(1)
+                    Text("· " + facts).foregroundStyle(Look.muted)
+                }.font(.caption).lineLimit(1)
                 if let note { Text(note.text).font(.footnote.weight(.semibold)).foregroundStyle(note.color).lineLimit(1) }
             }
         }
@@ -177,6 +195,8 @@ struct KeepSheet:View {
     private var chosen:Stream? { own ?? finder.ranked.pick }
     /// Whether the file is enough over the size to make it smaller. One of unknown length is measured once it is here.
     private func over(_ stream:Stream) -> Bool { stream.rate(item.movie.minutes).map { $0 > goal*Shrinker.slack } ?? true }
+    /// A little over the size: making it again would cost more detail than it saves room
+    private func near(_ stream:Stream) -> Bool { !over(stream) && stream.rate(item.movie.minutes).map { $0 > goal } ?? true }
     private func shrinks(_ stream:Stream) -> Bool { !whole && over(stream) }
     /// The size in this title's own terms, or an hour's worth when its length isn't known
     private func size(_ rate:Double) -> String { hours.map { gigabytes(Int64(rate*$0*1e9)) } ?? hourly(rate) }
@@ -203,6 +223,7 @@ struct KeepSheet:View {
                 }
             }.padding(20)
         }
+        .scrollDismissesKeyboard(.immediately)
         .background(Look.surface).presentationBackground(Look.surface).presentationDetents([.large])
         .safeAreaInset(edge:.bottom) {
             if ready, !choosing, let chosen, keeper.item(item.id) == nil {
@@ -295,7 +316,7 @@ struct KeepSheet:View {
             let from = stream.byteCount.map(gigabytes) ?? "it"
             return "Downloads \(from), then this \(Screen.here.name) makes it \(hours == nil ? hourly(goal) : size(goal)). The big file goes after that."
         }
-        return over(stream) ? "This is bigger than your size. It stays as it is." : "This copy is already the right size. No shrinking, hardly any battery."
+        return over(stream) ? "This is bigger than your size. It stays as it is." : near(stream) ? "This copy is just over your size, so it stays as it is." : "This copy is already the right size. No shrinking, hardly any battery."
     }
     /// How the result will look on this screen
     private func looks(_ stream:Stream) -> (text:String,color:Color) {
@@ -323,7 +344,7 @@ struct KeepSheet:View {
             if own != nil { Button("Let Marquee pick") { own = nil; whole = false; choosing = false }.font(.subheadline.weight(.semibold)).foregroundStyle(Look.peach).frame(minHeight:44) }
         }
         SourceList(finder:finder,movie:item.movie,titled:false,chosen:chosen?.id,note:{ one in
-            guard over(one) else { return ("Small enough, no shrinking",Look.go) }
+            guard over(one) else { return near(one) ? ("Just over your size, no shrinking",Look.muted) : ("Small enough, no shrinking",Look.go) }
             return ("Shrinks to about " + size(goal),Look.warn)
         }) { own = $0.first; whole = false; choosing = false }
     }
