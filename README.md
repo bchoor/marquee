@@ -136,7 +136,7 @@ Every show gets one clean page. Seasons and episodes are one press down, then si
 ### Collections
 Collections keep whole film series together. Open one and the next film you haven't watched is up first.
 
-![Collections, then one film series with its films in order](docs/screens/tour-collections.gif)
+![A search for a film series, then its films in order](docs/screens/tour-collections.gif)
 
 ### Sports
 Live games, what's coming up and replays, grouped by sport. Pick a sport, then a game. Listings come from your sports add-ons.
@@ -148,4 +148,4 @@ Press left or right and a picture shows where you will land. Press OK to jump th
 
 ![Scrub pictures over Sintel: moving along the timeline](docs/screens/scrub.gif)
 
-Recorded on an Android TV emulator with a development build made after version 0.3.56, which already has the gold look. The playback clip is Sintel, © Blender Foundation, CC BY 3.0. Posters and photos come from TMDB. The sources and sports listings are demo data. Built with [Claude Code](https://claude.com/claude-code).
+Recorded on an Android TV emulator with a development build made after version 0.3.56, which already has the gold look, pointed at a stand-in catalog of Blender's open movies. The playback clip is Sintel, © Blender Foundation, CC BY 3.0. Film art comes from [Blender Studio](https://studio.blender.org/films/), © Blender Foundation, CC BY 4.0, cropped, with titles added. The sources and sports listings are demo data. Built with [Claude Code](https://claude.com/claude-code).
