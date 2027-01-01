@@ -121,12 +121,12 @@ GPL-3.0-or-later. See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) and [REUSE.toml
 ### Search
 Search movies, shows, people and collections, with suggestions as you type. Rest on a poster to see the full story.
 
-![Typing a name in Search, then opening that person's page](docs/screens/tour-search.gif)
+![Typing in Search, then resting on a result to see its story](docs/screens/tour-search.gif)
 
 ### Discover
 Browse by industry, genre, studio, years and rating, or start from a title you like and get more like it.
 
-![Discover: adding an industry filter](docs/screens/tour-discover.gif)
+![Discover: adding a genre filter](docs/screens/tour-discover.gif)
 
 ### A TV show
 Every show gets one clean page. Seasons and episodes are one press down, then similar titles and the cast.
