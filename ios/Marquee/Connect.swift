@@ -6,9 +6,6 @@ struct Connect: View {
     private var accounts:[Provider:Account] { store.accounts }
     @State private var ticket: Ticket?
     @State private var profiles: [Profile] = []
-    @State private var locked = Set<Int>()
-    @State private var selected: Profile?
-    @State private var pin = ""
     @State private var busy = false
     @State private var message = ""
     @State private var attempt = 0
@@ -71,19 +68,9 @@ struct Connect: View {
                     Image(systemName:"play.rectangle.fill").font(.system(size:54)).foregroundStyle(Look.accent)
                     Text("Marquee").font(.largeTitle.bold())
                     if !profiles.isEmpty {
-                        Text("Who’s watching?").font(.title2.bold())
-                        ForEach(profiles) { profile in
-                            Button {
-                                if locked.contains(profile.id) { selected = profile }
-                                else { choose(profile,nil) }
-                            } label: {
-                                Label(profile.name,systemImage:locked.contains(profile.id) ? "lock.fill" : "person.circle")
-                                    .frame(maxWidth:.infinity)
-                            }.buttonStyle(QuietStyle()).disabled(busy)
-                        }
-                        Text("Your add-ons, list and progress will be copied to this device. What you watch and add here goes back to this profile.")
-                            .foregroundStyle(Look.muted)
-                        if busy { ProgressView() }
+                        WhoPicker(people:profiles,current:nil) { who,pin in store.use(.nuvio,try await Nuvio.shared.load(who,pin:pin,fresh:true)) }
+                        Text("This device gets the profile’s add-ons, list and progress. What you watch and add here goes back to this profile.")
+                            .font(.footnote).foregroundStyle(Look.muted)
                     } else if let ticket {
                         Text("Enter this code at nuvio.tv/link").foregroundStyle(Look.muted)
                         Text(ticket.user_code).font(.system(.largeTitle,design:.monospaced).bold()).textSelection(.enabled)
@@ -119,11 +106,14 @@ struct Connect: View {
                 try Task.checkCancellation()
                 ticket = code
                 busy = false
-                let result = try await Nuvio.shared.waitForApproval(code)
+                let found = try await Nuvio.shared.waitForApproval(code)
                 try Task.checkCancellation()
-                profiles = result.0
-                locked = result.1
                 ticket = nil
+                // Nothing to choose with one open profile
+                if found.count == 1, let only = found.first, only.locked != true {
+                    busy = true
+                    store.use(.nuvio,try await Nuvio.shared.load(only,pin:nil,fresh:true))
+                } else { profiles = found }
             } catch {
                 guard !Task.isCancelled else { return }
                 ticket = nil
@@ -131,24 +121,9 @@ struct Connect: View {
                 message = "The code expired or Nuvio could not be reached. Please try again."
             }
         }
-        .alert("Profile PIN",isPresented:Binding(get:{ selected != nil },set:{ if !$0 { selected = nil } })) {
-            SecureField("PIN",text:$pin).keyboardType(.numberPad)
-            Button("Unlock") { if let selected { choose(selected,pin) }; pin = "" }
-            Button("Cancel",role:.cancel) { pin = "" }
-        }
     }
     func approvalLink(_ code:Ticket) -> URL {
         if let url = code.verification_uri_complete, url.scheme == "https", url.host == "nuvio.tv" { return url }
         return URL(string:"https://nuvio.tv/link")!
     }
-    func choose(_ profile:Profile,_ pin:String?) {
-        busy = true
-        message = ""
-        Task {
-            defer { busy = false }
-            do { store.use(.nuvio,try await Nuvio.shared.load(profile,pin:pin)) }
-            catch { message = "Could not open this profile. Check your PIN and connection." }
-        }
-    }
 }
-

@@ -40,6 +40,16 @@ import SwiftUI
         } catch { issue = "Couldn’t save changes. Your previous list is unchanged." }
         return false
     }
+    /// A channel, ready to play
+    nonisolated static func item(_ channel:TVChannel) -> PlayItem {
+        PlayItem(movie:Movie(id:channel.id.uuidString,type:"tv",name:channel.name),streams:[Stream(url:channel.url,label:channel.name)],live:true)
+    }
+    /// A channel and the others in its group, with what is on
+    nonisolated static func around(_ id:String,_ feeds:[TVFeed],_ sources:[Source]) async -> (mine:LiveRow?,others:[LiveRow]) {
+        let all = await page(feeds,sources,LiveQuery()).rows
+        guard let mine = all.first(where:{ $0.id.uuidString == id }) else { return (nil,[]) }
+        return (mine,all.filter { $0.channel.group == mine.channel.group && $0.id != mine.id })
+    }
     nonisolated static func page(_ feeds:[TVFeed],_ sources:[Source],_ query:LiveQuery) async -> LivePage {
         await LivePage.make(feeds,manual:sources.enumerated().compactMap { index,source in
             guard let url = M3U.address(source.url) else { return nil }
@@ -191,9 +201,7 @@ struct LiveGuide:View {
         let direct:[Source]
     }
     private func open(_ channel:TVChannel) {
-        let source = Stream(url:channel.url,label:channel.name)
-        let channel = Movie(id:channel.id.uuidString,type:"tv",name:channel.name)
-        store.playing = PlayItem(movie:channel,streams:[source],live:true)
+        store.playing = LiveModel.item(channel)
     }
     private func row(_ item:LiveRow) -> some View {
         let channel = item.channel
