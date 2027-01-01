@@ -45,10 +45,11 @@ struct DownloadsScreen:View {
         .alert("Downloads",isPresented:Binding(get:{ keeper.problem != nil },set:{ if !$0 { keeper.problem = nil } })) { Button("OK",role:.cancel) {} } message: { Text(keeper.problem ?? "") }
     }
     private var space:some View {
-        let keeper = store.downloads, used = Double(keeper.used), coming = Double(keeper.onTheWay), limit = Double(keeper.limit)
+        let keeper = store.downloads, room = keeper.room, scale = Double(max(keeper.limit,room.all))
+        let parts = [(Look.accent,"Ready",room.ready),(Look.go,"On the way",room.growing),(Look.muted,"Original, deleted after",room.passing)].filter { $0.2 > 0 }
         return VStack(alignment:.leading,spacing:12) {
             HStack(alignment:.firstTextBaseline,spacing:8) {
-                Text(keeper.used == 0 ? "0 GB" : gigabytes(keeper.used)).font(.title.bold())
+                Text(room.all == 0 ? "0 GB" : gigabytes(room.all)).font(.title.bold()).monospacedDigit()
                 Text("of \(keeper.rules.limit) GB").foregroundStyle(Look.muted)
                 Spacer()
                 NavigationLink { StorageScreen() } label: { Label("Storage",systemImage:"slider.horizontal.3").font(.subheadline.weight(.semibold)).padding(.horizontal,16).frame(height:42).background(Look.raised,in:Capsule()) }
@@ -56,19 +57,21 @@ struct DownloadsScreen:View {
             }
             GeometryReader { box in
                 HStack(spacing:0) {
-                    Look.accent.frame(width:box.size.width*min(1,used/limit))
-                    Look.peach.frame(width:box.size.width*min(max(0,1-used/limit),coming/limit))
+                    ForEach(parts,id:\.1) { part in part.0.frame(width:max(3,box.size.width*Double(part.2)/scale)) }
                     Look.raised
                 }.clipShape(Capsule())
-            }.frame(height:9)
-            HStack(spacing:14) {
-                key(Look.accent,"Ready")
-                if coming > 0 { key(Look.peach,"On the way, " + gigabytes(keeper.onTheWay)) }
+            }.frame(height:9).accessibilityHidden(true)
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:14) { ForEach(parts,id:\.1) { part in key(part.0,part.1 + ", " + gigabytes(part.2)) } }
+                VStack(spacing:6) { ForEach(parts,id:\.1) { part in HStack { key(part.0,part.1); Spacer(); Text(gigabytes(part.2)).font(.footnote.weight(.semibold)).monospacedDigit() } } }
             }
+        }
+        .task(id:keeper.items.map(\.state)) {
+            while !Task.isCancelled { await keeper.weigh(); try? await Task.sleep(for:.seconds(2)) }
         }
     }
     private func key(_ color:Color,_ text:String) -> some View {
-        HStack(spacing:6) { Circle().fill(color).frame(width:8,height:8); Text(text).font(.footnote).foregroundStyle(Look.muted) }
+        HStack(spacing:6) { Circle().fill(color).frame(width:8,height:8); Text(text).font(.footnote).foregroundStyle(Look.muted).lineLimit(1) }
     }
 }
 struct KeptShow:View {

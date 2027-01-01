@@ -32,6 +32,11 @@ import UIKit
         if [.charging,.full].contains(device.batteryState) || device.batteryLevel < 0 { return true }
         return device.batteryLevel > 0.2 && !ProcessInfo.processInfo.isLowPowerModeEnabled
     }
+    /// For the log: how the device is powered
+    static var supply:String {
+        let device = UIDevice.current
+        return "battery \(Int(device.batteryLevel*100))%\([.charging,.full].contains(device.batteryState) ? " charging" : "")\(ProcessInfo.processInfo.isLowPowerModeEnabled ? " low power mode" : "")"
+    }
     nonisolated static func part(_ id:String) -> String { Transfers.safe(id) + ".small.mkv" }
     func leave() { left = true }
     /// Pauses the run where it is, or lets it go on
