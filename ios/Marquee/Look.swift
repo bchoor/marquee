@@ -276,18 +276,26 @@ struct Panel<Content:View>:View {
         }
     }
 }
+/// The value keeps one line beside its name, and moves below it when the text is too large for that
 struct Setting<Control:View>:View {
     let title:String
     var note:String?
     @ViewBuilder let control:Control
     var body:some View {
-        HStack(spacing:12) {
-            VStack(alignment:.leading,spacing:2) {
-                Text(title).font(.body)
-                if let note { Text(note).font(.footnote).foregroundStyle(Look.muted) }
-            }
-            Spacer(minLength:8)
-            control.tint(Look.peach)
+        ViewThatFits(in:.horizontal) {
+            beside(nil)
+            beside(120)
+            VStack(alignment:.leading,spacing:8) { name; control }.frame(maxWidth:.infinity,alignment:.leading)
+        }.tint(Look.peach)
+    }
+    /// The name on one line, or wrapped with at least `room` left for it
+    private func beside(_ room:CGFloat?) -> some View {
+        HStack(spacing:12) { name.frame(minWidth:room,idealWidth:room,maxWidth:.infinity,alignment:.leading); control.fixedSize() }
+    }
+    private var name:some View {
+        VStack(alignment:.leading,spacing:2) {
+            Text(title).font(.body)
+            if let note { Text(note).font(.footnote).foregroundStyle(Look.muted).frame(idealWidth:0,maxWidth:.infinity,alignment:.leading) }
         }
     }
 }
