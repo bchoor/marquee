@@ -40,22 +40,35 @@ Connect Stremio or Nuvio on first launch and approve the code shown on the servi
 
 ## Which source comes first
 
-`Ranking.swift` scores each source for the device in hand. It weighs how sharp the picture is on this screen, how heavy it is, and whether the device decodes it.
+`Ranking.swift` scores each source for the device in hand. Sources in your audio language come first, then the ones that are ready to play, then the score. The score weighs how sharp the picture is on this screen, how heavy it is, and whether the device decodes it.
 
 - To watch: up to 12 Mbps counts on Wi-Fi, 5 on cellular.
-- To keep: a size per hour, smaller on iPhone than on iPad. Smaller, Balanced and Sharper move it. A file whose length isn't known never counts as small, and a finished download is measured against the size again.
+- To keep: gigabytes an hour, from 0.35 to 3. Episodes and movies each have their own, set in Storage, and one download can have another. On iPhone episodes start at 0.7 and movies at 1.2. A file whose length isn't known never counts as small, and a finished download is measured against the size again.
 - The best few show first. Everything lists the rest, grouped by why they were left out.
 
-If a source never shows a picture, the player tries the next best one, up to three.
+Your language is the one set in Settings, Languages, or else the device's. What a source speaks comes from the add-on's own text (flags and lists of languages), never from a title or a file name. A file's real tracks are read when it opens, and remembered. If your language isn't among them, the player moves on before any sound is heard, up to four sources. When none has it, the player goes back to the best one and says so. Downloads follow the same rule. A source you pick by hand always plays.
+
+If a source never shows a picture, the player tries the next best one, up to four in all.
 
 ## Downloads
 
-- Files come through the system's background transfers, so they go on with the app closed. A pause or lost connection picks up where it stopped if the source allows it.
+- Files come through the system's background transfers, so they go on with the app closed. A source that sends any part that is asked for is taken in pieces (`Parts.swift`), so a pause or a lost connection keeps what is here. Any other comes in one go.
 - Storage sets the limit, when watched and unwatched copies go, and how many next episodes to keep ready.
 - When space runs out, watched copies go first, then the oldest. Copies marked Keep and the one playing stay.
 - Files are left out of device backups.
 
-When every source is too big, the sheet offers to shrink it here. `Shrinker.swift` turns the download into 1080p HEVC on the video chip, turns heavy sound into AAC, and keeps subtitles as they are. The original goes once the small copy is done.
+The sheet has the size, the file it is made from and what will happen to it. Another file is picked from the same list the title page has.
+
+A download can be watched while it comes:
+
+- The player reads the pieces that are here and waits for the ones that aren't. The download follows the picture: after a jump, that part comes first.
+- It starts once enough is here to play to the end at the current pace. Start now skips that.
+- A source that can't send parts is streamed from the same link instead, while the download goes on.
+- A file waiting to be made smaller plays whole. Shrinking goes on afterwards.
+
+The system's live view shows downloads and shrinking on the Lock Screen and in the Dynamic Island (`WorkCard` in `Shrinking.swift`). Stop ends the view. Downloads go on without it, and shrinking goes on when the app is next opened.
+
+When a file is over the size, `Shrinker.swift` turns the download into HEVC on the video chip, 1080p or 720p when there are few bits to go round, turns heavy sound into AAC, and keeps subtitles as they are. The original goes once the small copy is done.
 
 - One copy is shrunk at a time. A pause or closing the app starts that copy over.
 - With less than 20% battery, or in Low Power Mode, it waits for a charger.
@@ -67,7 +80,8 @@ When every source is too big, the sheet offers to shrink it here. `Shrinker.swif
 MPVKit 1.1.1 is pinned by revision. Swift Package Manager downloads libmpv, FFmpeg and renderer libraries during the build. Review their licenses before distributing the app.
 
 - Drag the timeline, double tap a side to skip ten seconds, or hold for double speed.
-- Automatic language picks English audio, forced English subtitles with it, and full English subtitles otherwise. A pick in the player is kept.
+- Audio starts in your language. Forced subtitles go with it, and full subtitles show when the audio is another language. A track picked in the player holds for that film or show.
+- On iPhone the player lies the way the phone is held. A button turns it by hand, also with the rotation lock on.
 - Dragging shows a picture of that moment. A second, silent player makes it from key frames, opened at the first drag. On cellular only a downloaded copy has pictures.
 - Picture in Picture hands the same file, still compressed, to the system's floating window (`Floating.swift`). The player keeps the sound and the clock. It takes H.264, HEVC and, where the chip decodes it, AV1. Subtitles don't show in the window.
 - AirPlay carries the sound. For the picture, use Screen Mirroring.

@@ -101,23 +101,32 @@ struct CopyCard:View {
     @Environment(Store.self) private var store
     var body:some View {
         let keeper = store.downloads
-        HStack(spacing:14) {
-            Button { if item.ready { play() } } label: {
-                HStack(spacing:14) {
-                    Art(address:item.movie.poster,title:item.movie.name,pixels:300).frame(width:56,height:84).clipShape(RoundedRectangle(cornerRadius:8))
-                    VStack(alignment:.leading,spacing:4) {
-                        Text(name ?? item.name).font(.headline).lineLimit(2)
-                        status
-                        if !item.ready { Bar(value:item.part).padding(.top,4) }
+        VStack(spacing:12) {
+            HStack(spacing:14) {
+                Button { if item.ready { play() } } label: {
+                    HStack(spacing:14) {
+                        Art(address:item.movie.poster,title:item.movie.name,pixels:300).frame(width:56,height:84).clipShape(RoundedRectangle(cornerRadius:8))
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(name ?? item.name).font(.headline).lineLimit(2)
+                            status
+                            if !item.ready { Bar(value:item.part).padding(.top,4) }
+                        }
+                        Spacer(minLength:0)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(RowPress())
+                if item.ready { act(item.pinned ? "Kept" : "Play",item.pinned ? "pin.fill" : "play.fill") { play() } }
+            }
+            if !item.ready {
+                HStack(spacing:8) {
+                    if case .failed = item.state { wide("Try again","arrow.clockwise") { Task { await store.retry(item) } } }
+                    else { wide("Watch now","play.fill",play).accessibilityIdentifier("watch-now") }
+                    switch item.state {
+                    case .running,.shrinking: act("Pause","pause.fill",filled:true) { keeper.pause(item.id) }
+                    case .paused: act("Go on",item.file == nil ? "arrow.down.to.line" : "arrow.clockwise",filled:true) { keeper.resume(item.id) }
+                    default: EmptyView()
                     }
-                    Spacer(minLength:0)
-                }.contentShape(Rectangle())
-            }.buttonStyle(RowPress())
-            switch item.state {
-            case .running,.shrinking: act("Pause","pause.fill") { keeper.pause(item.id) }
-            case .paused: act("Go on",item.file == nil ? "arrow.down.to.line" : "play.fill") { keeper.resume(item.id) }
-            case .failed: act("Try again","arrow.clockwise") { Task { await store.retry(item) } }
-            case .ready: act(item.pinned ? "Kept" : "Play",item.pinned ? "pin.fill" : "play.fill") { play() }
+                    act("Cancel","xmark",filled:true) { keeper.remove(item.id) }
+                }
             }
         }
         .padding(12).background(Look.surface,in:RoundedRectangle(cornerRadius:18))
@@ -130,16 +139,24 @@ struct CopyCard:View {
     private func play() {
         Task { store.play(await store.details(item.movie.type,item.movie.id) ?? item.movie,item.episode) }
     }
-    private func act(_ name:String,_ icon:String,_ run:@escaping () -> Void) -> some View {
-        Button(name,systemImage:icon,action:run).labelStyle(.iconOnly).font(.title3).frame(width:44,height:44).contentShape(Rectangle()).buttonStyle(.plain)
+    private func wide(_ name:String,_ icon:String,_ run:@escaping () -> Void) -> some View {
+        Button(action:run) {
+            Label(name,systemImage:icon).font(.subheadline.weight(.semibold)).foregroundStyle(Look.ink).frame(maxWidth:.infinity,minHeight:44).background(.white,in:Capsule()).contentShape(Capsule())
+        }.buttonStyle(.plain)
+    }
+    private func act(_ name:String,_ icon:String,filled:Bool = false,_ run:@escaping () -> Void) -> some View {
+        Button(name,systemImage:icon,action:run).labelStyle(.iconOnly).font(filled ? .body.weight(.semibold) : .title3).frame(width:44,height:44)
+            .background(filled ? Look.raised : .clear,in:Circle()).contentShape(Rectangle()).buttonStyle(.plain)
     }
     private var status:some View {
-        let size = gigabytes(item.bytes), keeper = store.downloads
+        let size = gigabytes(item.bytes), keeper = store.downloads, here = item.bytes > 0 ? progress(item.received,item.bytes) : gigabytes(item.received)
+        let aim = keeper.aim(item).map { ", will be about " + gigabytes($0) } ?? ""
         let (text,color):(String,Color) = switch item.state {
-        case .running: (item.received == 0 ? (item.wifiOnly ? "Waiting for Wi-Fi or its turn · \(size)" : "Starting · \(size)") : "Downloading · \(gigabytes(item.received)) of \(size)",Look.muted)
-        case .shrinking: (keeper.resting ? "Waits for a charger, then gets smaller" : item.shrunk.map { "Making it smaller · \(Int($0*100))%" } ?? "Waits to be made smaller",Look.muted)
+        case .running: (item.received == 0 ? (item.wifiOnly && store.cellular ? "Waiting for Wi-Fi" : "Starting") + (item.bytes > 0 ? " · \(size)" : "") : here + (keeper.left(item).map { " · about \($0) min left" } ?? ""),Look.muted)
+        case .shrinking where keeper.playing == item.id: ("Gets smaller after you watch",Look.muted)
+        case .shrinking: (keeper.resting ? "Waits for a charger, then gets smaller" : (item.shrunk.map { "Making it smaller · \(Int($0*100))%" } ?? "Waits to be made smaller") + aim,Look.muted)
         case .paused where item.file != nil: ("Paused before getting smaller · \(size)",Look.muted)
-        case .paused: ("Paused · \(gigabytes(item.received)) of \(size)",Look.muted)
+        case .paused: ("Paused · " + here,Look.muted)
         case .failed(let why): (why,Look.warn)
         case .ready: stays(size)
         }
@@ -168,7 +185,7 @@ struct StorageScreen:View {
                     VStack(alignment:.leading,spacing:10) {
                         HStack { Text("Marquee may use"); Spacer(); Text("\(limit) GB").fontWeight(.bold).foregroundStyle(Look.peach) }
                         Slider(value:$step,in:0...Double(max(1,sizes.count-1)),step:1) { Text("Space") } onEditingChanged: { if !$0 { keeper.rules.limit = limit } }.tint(Look.accent).id(sizes.count)
-                        Text("Room for about \(Int(Double(limit)/(keeper.rules.size.cap(Screen.here)*2))) films. This \(Screen.here.name) has \(gigabytes(free)) free.").font(.footnote).foregroundStyle(Look.muted)
+                        Text("Room for about \(Int(Double(limit)/(keeper.rules.films*2))) movies. This \(Screen.here.name) has \(gigabytes(free)) free.").font(.footnote).foregroundStyle(Look.muted)
                     }
                 }
                 Panel(title:"Clearing up") {
@@ -177,12 +194,15 @@ struct StorageScreen:View {
                     Setting(title:"Keep next episodes ready",note:"When a small copy exists") { pick("Next episodes",at:\.ahead,[1:"1",2:"2",3:"3",5:"5"]) }
                 }
                 Text("When space runs out, watched copies go first, then the oldest. Kept ones stay.").font(.footnote).foregroundStyle(Look.muted).padding(.horizontal,4).padding(.top,-14)
-                VStack(alignment:.leading,spacing:8) {
-                    Text("Download size").font(.subheadline.weight(.semibold)).foregroundStyle(Look.muted).padding(.leading,4)
-                    Segments(options:CopySize.allCases.map { ($0,$0.rawValue) },picked:Binding(get:{ keeper.rules.size },set:{ keeper.rules.size = $0 }))
-                    Text("Up to \(String(format:"%.1f",keeper.rules.size.cap(Screen.here))) GB an hour").font(.footnote).foregroundStyle(Look.muted).padding(.leading,4)
+                Panel(title:"Download size") {
+                    SizeDial(title:"Episodes",rate:Binding(get:{ keeper.rules.episodes },set:{ keeper.rules.episodes = $0 })) { "A 1 hour episode is about \(gigabytes(Int64($0*1e9))). A 30 minute one, \(gigabytes(Int64($0*5e8)))." }
+                    SizeDial(title:"Movies",rate:Binding(get:{ keeper.rules.films },set:{ keeper.rules.films = $0 })) { "A 2 hour movie is about \(gigabytes(Int64($0*2e9)))." }
                 }
-                Panel { Setting(title:"Wi-Fi only") { Toggle("Wi-Fi only",isOn:Binding(get:{ keeper.rules.wifiOnly },set:{ keeper.rules.wifiOnly = $0 })).labelsHidden().tint(Look.accent) } }
+                Text("Anything bigger gets made smaller on this \(Screen.here.name). You can change the size for any one download.").font(.footnote).foregroundStyle(Look.muted).padding(.horizontal,4).padding(.top,-14)
+                Panel {
+                    Setting(title:"Make files smaller") { Text("Above 20% battery").foregroundStyle(Look.muted) }
+                    Setting(title:"Wi-Fi only") { Toggle("Wi-Fi only",isOn:Binding(get:{ keeper.rules.wifiOnly },set:{ keeper.rules.wifiOnly = $0 })).labelsHidden().tint(Look.accent) }
+                }
             }.padding(Look.edge).frame(maxWidth:680).frame(maxWidth:.infinity)
         }
         .background(Look.page).navigationTitle("Storage and quality").navigationBarTitleDisplayMode(.inline)
@@ -199,6 +219,22 @@ struct StorageScreen:View {
     private func pick(_ name:String,at path:WritableKeyPath<KeepRules,Int>,_ options:[Int:String]) -> some View {
         Picker(name,selection:Binding(get:{ store.downloads.rules[keyPath:path] },set:{ store.downloads.rules[keyPath:path] = $0 })) {
             ForEach(options.keys.sorted { ($0 < 0 ? .max : $0) < ($1 < 0 ? .max : $1) },id:\.self) { Text(options[$0]!).tag($0) }
+        }
+    }
+}
+/// Gigabytes an hour, with what that comes to
+struct SizeDial:View {
+    let title:String
+    @Binding var rate:Double
+    let note:(Double) -> String
+    @State private var moving:Double?
+    var body:some View {
+        let now = moving ?? rate
+        VStack(alignment:.leading,spacing:8) {
+            HStack { Text(title); Spacer(); Text(hourly(now)).fontWeight(.bold).foregroundStyle(Look.peach) }
+            Slider(value:Binding(get:{ now },set:{ moving = $0 }),in:KeepRules.dial,step:0.05) { Text(title) } onEditingChanged: { if !$0, let moving { rate = moving; self.moving = nil } }
+                .tint(Look.accent).accessibilityValue(hourly(now))
+            Text(note(now)).font(.footnote).foregroundStyle(Look.muted)
         }
     }
 }

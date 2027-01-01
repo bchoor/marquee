@@ -60,19 +60,33 @@ struct Track:Identifiable,Equatable {
     let codec:String
     let forced:Bool
     let described:Bool
+    var commentary = false
     let index:Int
-    var english:Bool { language == "en" }
-    var role:String { forced ? "forced" : (described ? "described" : "main") }
+    var role:String { forced ? "forced" : (described || commentary ? "described" : "main") }
     var key:String { "\(language):\(role):\(index)" }
     var name:String {
-        let local = Locale.current.localizedString(forLanguageCode:language) ?? language
-        return [local,codec,forced ? "Forced" : "",described ? "Audio description" : "", "#"+id]
+        return [Tongue.name(language),codec,forced ? "Forced" : "",described ? "Audio description" : "",commentary ? "Commentary" : "","#"+id]
             .filter { !$0.isEmpty }.joined(separator:" · ")
     }
     static func normalized(_ value:String) -> String {
         let base = value.lowercased().split(whereSeparator:{ $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
         guard (2...3).contains(base.count), base.allSatisfy({ $0.isASCII && $0.isLetter }) else { return "und" }
         return Locale.Language(identifier:base).languageCode?.identifier(.alpha2) ?? base
+    }
+    static let fields = ["type","lang","codec","id","forced","visual-impaired","commentary"]
+    /// The sound and subtitle tracks, from libmpv's own list
+    static func list(_ read:(String) -> String?) -> [Track] {
+        var out = [Track]()
+        for i in 0..<min(256,max(0,Int(read("track-list/count") ?? "") ?? 0)) {
+            func part(_ name:String) -> String { read("track-list/\(i)/"+name) ?? "unknown" }
+            let kind = part("type")
+            guard ["audio","sub"].contains(kind) else { continue }
+            let codec = part("codec"), safe = codec.count <= 24 && codec.allSatisfy { $0.isLetter || $0.isNumber || "_-".contains($0) }
+            out.append(Track(id:part("id"),type:kind,language:normalized(part("lang")),codec:safe ? codec : "unknown",
+                             forced:part("forced") == "yes",described:part("visual-impaired") == "yes",commentary:part("commentary") == "yes",
+                             index:out.filter { $0.type == kind }.count))
+        }
+        return out
     }
     static func preferred(_ key:String,in options:[Track]) -> Track? {
         let parts = key.components(separatedBy:":")
@@ -98,7 +112,7 @@ final class Wire:@unchecked Sendable {
                 var status = mpv_set_option(mpv,"wid",MPV_FORMAT_INT64,&wid)
                 for (key,value) in settings where status >= 0 { status = mpv_set_option_string(mpv,key,value) }
                 if status >= 0 { status = mpv_initialize(mpv) }
-                if status >= 0 { mpv_request_log_messages(mpv,"warn"); self.command(["loadfile",path,"replace"]) }
+                if status >= 0 { PartReader.teach(mpv); mpv_request_log_messages(mpv,"warn"); self.command(["loadfile",path,"replace"]) }
                 done.resume(returning:min(0,status))
             }
         }
@@ -138,7 +152,7 @@ final class Wire:@unchecked Sendable {
         keys.forEach(read)
         read("track-list/count")
         let count = min(256,Int(report.values["track-list/count"] ?? "") ?? 0)
-        if count != known { for i in 0..<count { for part in ["type","lang","codec","id","forced","visual-impaired"] { read("track-list/\(i)/"+part) } } }
+        if count != known { for i in 0..<count { for part in Track.fields { read("track-list/\(i)/"+part) } } }
         return report
     }
     // Keep only fixed classifications. Never log raw libmpv messages, addresses or headers.
@@ -173,6 +187,8 @@ final class Wire:@unchecked Sendable {
     @Published var seekable = false
     @Published var buffering = false
     @Published var errorCode:Int32?
+    /// Whose picks count: a film or a show
+    var title = ""
     private var certificateRejected = false
     private var httpStatus:Int?
     private var openFailure:String {
@@ -202,6 +218,8 @@ final class Wire:@unchecked Sendable {
     private var resumeAfterSeek = false
     private var seekStarted = Date.distantPast
     private var lastProgress = Date()
+    /// A download that is still coming answers slower than a source, and that is no fault
+    private var patience = 1.0
     private var trackCount = -1
     private let preferences = UserDefaults.standard
     private let keys = ["file-format","video-codec","width","height","video-params/aspect","container-fps","video-bitrate",
@@ -239,37 +257,28 @@ final class Wire:@unchecked Sendable {
         let count = min(256,max(0,Int(value("track-list/count")) ?? 0))
         guard trackCount != count else { return }
         trackCount = count
-        var items = [Track]()
-        for i in 0..<count {
-            let prefix = "track-list/\(i)/"
-            let kind = value(prefix+"type")
-            guard ["audio","sub"].contains(kind) else { continue }
-            let lang = Track.normalized(value(prefix+"lang"))
-            let codec = value(prefix+"codec")
-            let safe = codec.count <= 24 && codec.allSatisfy { $0.isLetter || $0.isNumber || "_-".contains($0) }
-            items.append(Track(id:value(prefix+"id"),type:kind,language:lang,codec:safe ? codec : "unknown",
-                               forced:value(prefix+"forced") == "yes",described:value(prefix+"visual-impaired") == "yes",
-                               index:items.filter { $0.type == kind }.count))
-        }
-        tracks = items
+        tracks = Track.list { self.seen[$0] }
         selectTracks()
     }
+    /// A pick in the player holds for that film or show
     func choose(_ type:String,_ choice:String) {
-        preferences.set(choice,forKey:type == "audio" ? "player.audio" : "player.captions")
+        var all = preferences.dictionary(forKey:"picks") as? [String:[String:String]] ?? [:]
+        if all.count > 300 { all = [:] }
+        all[title,default:[:]][type] = choice.isEmpty ? nil : choice
+        preferences.set(all,forKey:"picks")
         selectTracks()
     }
     private func selectTracks() {
-        let audio = tracks.filter { $0.type == "audio" }
-        let subs = tracks.filter { $0.type == "sub" }
-        let requested = preferences.string(forKey:"player.audio") ?? ""
-        let captions = preferences.string(forKey:"player.captions") ?? ""
-        let preferred = Track.preferred(requested,in:audio) ?? audio.first { $0.english && !$0.described }
-        let chosen = preferred ?? audio.first { $0.english } ?? audio.first { $0.id == value("aid") } ?? audio.first
+        let audio = tracks.filter { $0.type == "audio" }, subs = tracks.filter { $0.type == "sub" }
+        let picks = (preferences.dictionary(forKey:"picks") as? [String:[String:String]])?[title] ?? [:]
+        let want = Tongue.audio, read = Tongue.captions
+        let chosen = Track.preferred(picks["audio"] ?? "",in:audio) ?? audio.first { $0.language == want && $0.role == "main" }
+            ?? audio.first { $0.language == want && !$0.commentary } ?? audio.first { $0.id == value("aid") } ?? audio.first
         if let chosen { set("aid",chosen.id) }
-        let full = chosen?.english == false || UIAccessibility.isClosedCaptioningEnabled
-        let automatic = subs.first { $0.english && $0.forced != full } ?? subs.first { $0.english && $0.forced }
-        let subtitle = Track.preferred(captions,in:subs) ?? automatic
-        set("sid",captions == "off" ? "no" : subtitle?.id ?? "no")
+        let full = Tongue.show == .always || chosen?.language != want || UIAccessibility.isClosedCaptioningEnabled
+        let automatic = Tongue.show == .off ? nil : subs.first { $0.language == read && $0.forced != full } ?? subs.first { $0.language == read && $0.forced }
+        let subtitle = Track.preferred(picks["sub"] ?? "",in:subs) ?? automatic
+        set("sid",picks["sub"] == "off" ? "no" : subtitle?.id ?? "no")
         updateMetrics()
     }
 
@@ -312,6 +321,7 @@ final class Wire:@unchecked Sendable {
             guard let roots = verifiedRoots else { throw Failure.trust }
             settings.append(("tls-ca-file",roots.path))
         }
+        if stream.filling { return ("part://" + url.lastPathComponent,settings + [("cache","yes"),("demuxer-max-bytes","48MiB"),("demuxer-max-back-bytes","24MiB")]) }
         if !local, let agent = stream.userAgent { settings.append(("user-agent",agent)) }
         return (local ? url.path : url.absoluteString,settings)
     }
@@ -355,7 +365,7 @@ final class Wire:@unchecked Sendable {
                 pendingSeek = nil
                 position = current
                 pause(!resumeAfterSeek)
-            } else if now.timeIntervalSince(seekStarted) > 20 { throw Failure.seek }
+            } else if now.timeIntervalSince(seekStarted) > 20*patience { throw Failure.seek }
             return
         }
         let waiting = value("paused-for-cache") == "yes"
@@ -367,20 +377,22 @@ final class Wire:@unchecked Sendable {
             position = current
         }
         if !playing { lastProgress = now }
-        if ready && now.timeIntervalSince(lastProgress) > 45 { throw Failure.stalled }
+        if ready && now.timeIntervalSince(lastProgress) > 45*patience { throw Failure.stalled }
     }
 
-    func start(_ stream:Stream,at offset:Double,paused:Bool) async {
+    /// `accept` sees the tracks before anything is heard. When it says no, nothing plays.
+    func start(_ stream:Stream,at offset:Double,paused:Bool,accept:([Track]) -> Bool = { _ in true }) async {
         failure = nil
         httpStatus = nil
         certificateRejected = false
         errorCode = nil
+        patience = stream.filling ? 4 : 1
         let audio = AVAudioSession.sharedInstance()
         do {
             try audio.setCategory(.playback,mode:.moviePlayback)
             try audio.setActive(true)
             try await configure(stream)
-            let deadline = Date().addingTimeInterval(45)
+            let deadline = Date().addingTimeInterval(45*patience)
             while !Task.isCancelled {
                 try await Task.sleep(for:.milliseconds(150))
                 try await poll()
@@ -389,6 +401,7 @@ final class Wire:@unchecked Sendable {
             }
             try Task.checkCancellation()
             loadTracks()
+            guard accept(tracks) else { close(); return }
             if offset.isFinite && offset > 0 && offset < duration-1 && seekable {
                 seek(offset,resume:!paused)
                 while pendingSeek != nil { try await Task.sleep(for:.milliseconds(100)); try await poll() }
@@ -547,6 +560,7 @@ struct TravelBar:View {
     @ObservedObject var engine:PlaybackSession
     @Binding var dragging:Bool
     let peek:Peek
+    let ahead:Ahead
     @State private var anchor:Double?
     @State private var preview = 0.0
     @State private var resume = false
@@ -570,12 +584,16 @@ struct TravelBar:View {
             VStack(spacing:8) {
                 ZStack(alignment:.leading) {
                     Capsule().fill(.white.opacity(0.35)).frame(height:dragging ? 8 : 5)
+                    ForEach(ahead.spans,id:\.lowerBound) { one in
+                        Capsule().fill(Look.peach.opacity(0.6)).frame(width:max(2,width*(one.upperBound-one.lowerBound)),height:dragging ? 8 : 5).offset(x:width*one.lowerBound)
+                    }
                     Capsule().fill(Look.accent).frame(width:x,height:dragging ? 8 : 5)
                     Circle().fill(.white).frame(width:dragging ? 24 : 16,height:dragging ? 24 : 16).offset(x:min(width-16,max(0,x-8)))
                 }.frame(height:24)
                 HStack {
                     Text(timestamp(shown))
                     Spacer()
+                    if ahead.active, let end = ahead.end(from:shown/max(1,engine.duration)) { Text("On this \(Screen.here.name) up to " + timestamp(end*engine.duration)); Spacer() }
                     Text("-" + timestamp(engine.duration-shown))
                 }.font(.caption.monospacedDigit())
             }

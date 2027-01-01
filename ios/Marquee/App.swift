@@ -2,7 +2,7 @@
 import SwiftUI
 
 final class Launch:NSObject,UIApplicationDelegate {
-    /// iPhone screens stand upright; the player turns them
+    /// iPhone screens stand upright; the player also lies down
     @MainActor static var turns = UIDevice.current.userInterfaceIdiom == .pad ? UIInterfaceOrientationMask.all : .portrait
     func application(_ app:UIApplication,supportedInterfaceOrientationsFor window:UIWindow?) -> UIInterfaceOrientationMask { Self.turns }
     func application(_ app:UIApplication,handleEventsForBackgroundURLSession id:String,completionHandler:@escaping () -> Void) {

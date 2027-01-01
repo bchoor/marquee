@@ -38,7 +38,7 @@ struct TitleScreen:View {
                 HStack(alignment:.top,spacing:20) {
                     parts
                     if wide && !waits {
-                        SourceList(finder:finder,movie:movie) { store.play(movie,picked,$0) }
+                        SourceList(finder:finder,movie:movie) { store.play(movie,picked,$0,chosen:true) }
                             .padding(18).background(Look.surface,in:RoundedRectangle(cornerRadius:22)).frame(width:380).padding(.trailing,Look.edge)
                     }
                 }
@@ -62,7 +62,7 @@ struct TitleScreen:View {
         .sheet(isPresented:$sources) {
             ScrollView { VStack(spacing:16) {
                 SheetTitle(title:"Sources")
-                SourceList(finder:finder,movie:movie,titled:false) { stream in sources = false; store.play(movie,picked,stream) }
+                SourceList(finder:finder,movie:movie,titled:false) { stream in sources = false; store.play(movie,picked,stream,chosen:true) }
             }.padding(20) }.background(Look.surface).presentationDetents([.large]).presentationBackground(Look.surface)
         }
         .sheet(item:$keeping) { KeepSheet(item:$0) }
@@ -85,7 +85,7 @@ struct TitleScreen:View {
     private var actions:some View {
         HStack(spacing:10) {
             let spot = store.spot(movie,video)
-            Button { store.play(movie,picked,finder.ranked.best) } label: {
+            Button { store.play(movie,picked,finder.ranked.line) } label: {
                 Label([(spot?.position ?? 0) > 0 ? "Resume" : "Play",picked?.code].compactMap { $0 }.joined(separator:" "),systemImage:"play.fill")
             }.buttonStyle(PlayStyle(wide:width != .regular)).disabled(loading || waits).accessibilityIdentifier("play")
             if show {
@@ -130,7 +130,7 @@ struct TitleScreen:View {
                 LazyVStack(spacing:6) {
                     ForEach((movie.videos ?? []).filter { $0.season == season }) { episode in
                         EpisodeRow(movie:movie,episode:episode,on:episode.id == picked?.id && wide) {
-                            if wide { picked = episode } else { store.play(movie,episode,episode.id == picked?.id ? finder.ranked.best : []) }
+                            if wide { picked = episode } else { store.play(movie,episode,episode.id == picked?.id ? finder.ranked.line : []) }
                         } keep: { keeping = Keeping(movie:movie,episode:episode) }
                     }
                 }.padding(.horizontal,Look.edge-10)

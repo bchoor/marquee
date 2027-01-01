@@ -34,21 +34,23 @@ enum CopySize:String,CaseIterable,Codable,Sendable {
 }
 enum Purpose:Equatable,Sendable {
     case watch(cellular:Bool)
-    case keep(CopySize)
+    /// Gigabytes an hour a copy may take
+    case keep(Double)
     func cap(_ screen:Screen) -> Double {
         switch self {
         case .watch(let cellular): return cellular ? 5 : 12
-        case .keep(let size): return size.cap(screen)*8000/3600
+        case .keep(let rate): return rate*8000/3600
         }
     }
 }
 
 struct Ranked:Sendable {
     enum Group:String,CaseIterable,Sendable {
-        case more = "Also a good fit", big = "Bigger than you need", low = "Lower quality", hard = "Harder to play here"
+        case more = "Also a good fit", tongue = "Another language", big = "Bigger than you need", low = "Lower quality", hard = "Harder to play here"
         var note:String {
             switch self {
             case .more: return "Close to the ones above"
+            case .tongue: return "No \(Tongue.name(Tongue.audio)) audio"
             case .big: return "Made for a TV"
             case .low: return "Would look soft on this screen, or doesn’t say what it is"
             case .hard: return "Heavy to decode, or a missing format"
@@ -60,20 +62,29 @@ struct Ranked:Sendable {
     var all = [Stream]()
     /// What to play when nothing fits: the lightest file that still decodes here
     var closest:Stream?
+    /// False when another source is known to speak the wanted language and the first one is not
+    var sure = true
+    /// What the player goes through, in order
+    var line = [Stream]()
     var pick:Stream? { best.first ?? closest }
     var count:Int { all.count }
 }
 
 /// Bang for the buck: how good it looks on this screen, less what it costs in data.
-/// Only measured facts count. Never a title, an add-on or a file name.
+/// The wanted language comes first, then a file that is ready now. Only stated or measured facts count, never a title or a file name.
 enum Ranking {
     static func make(_ rows:[Stream],_ purpose:Purpose,_ screen:Screen,minutes:Int?) -> Ranked {
         var out = Ranked()
         let cap = purpose.cap(screen)
         var good = [(Double,Stream)]()
-        for row in rows {
+        let want = Tongue.audio, captions = Tongue.captions
+        let voices = rows.map { $0.voice(want,captions) }
+        // When every source speaks something else, that is the film's language
+        let choice = voices.contains { $0.rawValue >= Stream.Voice.unknown.rawValue }
+        for (row,voice) in zip(rows,voices) {
+            if choice && voice.rawValue < Stream.Voice.unknown.rawValue { out.others[.tongue,default:[]].append(row); continue }
             switch place(row,purpose,cap,screen,minutes) {
-            case .fits(let score): good.append((score,row))
+            case .fits(let score): good.append((Double(voice.rawValue*10000 + row.wait.rawValue*1000) + score,row))
             case .other(let group): out.others[group,default:[]].append(row)
             }
         }
@@ -89,7 +100,19 @@ enum Ranking {
             out.others[group]?.sort { ($0.byteCount ?? .max) < ($1.byteCount ?? .max) }
         }
         // Nothing fits: the smallest that is only too big, then the largest that is only too soft
-        out.closest = out.others[.big]?.first ?? out.others[.low]?.last { $0.byteCount != nil } ?? out.others[.low]?.last ?? out.others[.hard]?.first
+        func near(_ spoken:Bool) -> Stream? {
+            func of(_ group:Ranked.Group) -> [Stream] { (out.others[group] ?? []).filter { !spoken || $0.voice(want,captions) == .yes } }
+            return of(.big).first ?? of(.low).last { $0.byteCount != nil } ?? of(.low).last ?? of(.hard).first
+        }
+        out.closest = near(true) ?? near(false)
+        out.sure = !voices.contains(.yes) || out.pick?.voice(want,captions) == .yes
+        out.line = out.best.isEmpty ? [out.closest].compactMap { $0 } : out.best
+        if out.line.count < 4, choice {
+            var wide = true
+            if case .watch(let cellular) = purpose { wide = !cellular }
+            let rest = (out.others[.more] ?? []) + (out.others[.low] ?? []).reversed() + (wide ? out.others[.big] ?? [] : [])
+            out.line += rest.filter { one in !out.line.contains { $0.id == one.id } }.prefix(4-out.line.count)
+        }
         out.all = out.best + Ranked.Group.allCases.flatMap { out.others[$0] ?? [] }
         return out
     }
@@ -119,13 +142,12 @@ enum Ranking {
         // Newer formats carry the same picture in fewer bits
         let worth = rate*(av1 ? 2 : hevc ? 1.6 : 1)
         var floor = 0.6
-        if case .keep(let size) = purpose { floor = size == .smaller ? 0.4 : 0.5 }
+        if case .keep(let most) = purpose { floor = most <= 0.8 ? 0.4 : 0.5 }
         if sharp < floor || worth < 1.6*pow(min(lines,1080)/1080,1.5) { return .other(.low) }
         let needed = 8*pow(min(lines,screen.lines)/1080,1.5)
         let look = sharp*(1-exp(-2*worth/needed))
         var score = 100*look - (keeping ? 15 : 90)*rate/cap
         if Screen.hdr, let picture = row.picture, picture != "SDR" { score += picture == "DV" ? 3.5 : 3 }
-        if row.instant { score += 6 }
         return .fits(score)
     }
 }

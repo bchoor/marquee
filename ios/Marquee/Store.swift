@@ -10,6 +10,8 @@ struct PlayItem:Identifiable {
     var episode:Episode?
     var streams = [Stream]()
     var live = false
+    /// The first source was picked by hand, so its language is no reason to leave it
+    var chosen = false
     var video:String { episode?.id ?? movie.id }
 }
 struct Resume:Identifiable {
@@ -43,17 +45,37 @@ struct Resume:Identifiable {
             found[answer.index] = answer.streams
             notes[answer.index] = answer.note
             // Answers keep the add-ons' own order, whoever is fastest
-            let all = found.sorted { $0.key < $1.key }.flatMap(\.value)
-            let sorted = await Task.detached(priority:.userInitiated) { Ranking.make(all,purpose,screen,minutes:minutes) }.value
+            let all = found.sorted { $0.key < $1.key }.flatMap(\.value), known = Ears.all
+            let sorted = await Task.detached(priority:.userInitiated) { Ranking.make(Ears.mark(all,known),purpose,screen,minutes:minutes) }.value
             guard !Task.isCancelled else { return }
             rows = all
             ranked = sorted
         }
         busy = false
     }
+    /// Ranks for a download. What comes first is opened to see its real tracks, and gives way when it lacks the language.
+    func settle(_ purpose:Purpose,_ minutes:Int?) async -> Ranked {
+        var now = await rank(purpose,minutes)
+        for _ in 0..<3 {
+            guard !Task.isCancelled, let top = now.pick, top.heard == nil, top.wait != .download, let tracks = await Probe.tracks(top) else { break }
+            Ears.keep(tracks,of:top)
+            now = await rank(purpose,minutes)
+        }
+        return now
+    }
+    /// The list as it stands for a download of this size: at once from what is known, then from the files' own tracks
+    func aim(_ purpose:Purpose,_ minutes:Int?) async {
+        let quick = await rank(purpose,minutes)
+        guard !Task.isCancelled else { return }
+        ranked = quick
+        // A dial still moving passes many sizes; only the one it stops at is worth opening files for
+        guard (try? await Task.sleep(for:.milliseconds(500))) != nil else { return }
+        let sure = await settle(purpose,minutes)
+        if !Task.isCancelled { ranked = sure }
+    }
     func rank(_ purpose:Purpose,_ minutes:Int?) async -> Ranked {
-        let all = rows, screen = Screen.here
-        return await Task.detached(priority:.userInitiated) { Ranking.make(all,purpose,screen,minutes:minutes) }.value
+        let all = rows, known = Ears.all, screen = Screen.here
+        return await Task.detached(priority:.userInitiated) { Ranking.make(Ears.mark(all,known),purpose,screen,minutes:minutes) }.value
     }
 }
 
@@ -390,9 +412,16 @@ struct Resume:Identifiable {
         stream.byteCount = item.bytes
         return stream
     }
-    func play(_ movie:Movie,_ episode:Episode? = nil,_ streams:[Stream] = []) {
+    /// On its way here, and worth opening before another source is looked for
+    func coming(_ video:String) -> Bool {
+        guard let item = downloads.item(video), !item.ready else { return false }
+        if case .failed = item.state { return false }
+        return item.file != nil || !(cellular && item.wifiOnly)
+    }
+    func play(_ movie:Movie,_ episode:Episode? = nil,_ streams:[Stream] = [],chosen:Bool = false) {
         let video = episode?.id ?? movie.id
-        playing = PlayItem(movie:movie,episode:episode,streams:local(video).map { [$0] } ?? streams)
+        // One on its way is found by the player, which waits for its first bytes
+        playing = PlayItem(movie:movie,episode:episode,streams:local(video).map { [$0] } ?? (coming(video) && !chosen ? [] : streams),chosen:chosen)
     }
     /// Keeps the next few episodes on the device, only where a small copy exists
     func keepNext(_ movie:Movie,after episode:Episode?) async {
@@ -401,13 +430,13 @@ struct Resume:Identifiable {
         await keep(movie,Array(all.dropFirst(from).filter { $0.aired && ($0.season ?? 0) > 0 }.prefix(downloads.rules.ahead)))
     }
     @discardableResult func keep(_ movie:Movie,_ episodes:[Episode]) async -> Int {
-        let rules = downloads.rules, sources = account.sources
+        let rules = downloads.rules, sources = account.sources, rate = rules.rate(film:false)
         var added = 0
         for episode in episodes where downloads.item(episode.id) == nil {
             let finder = Finder()
-            await finder.find(movie,episode,sources,.keep(rules.size))
-            guard let best = finder.ranked.best.first else { continue }
-            if !downloads.add(movie,episode,best,size:rules.size,wifiOnly:rules.wifiOnly) { break }
+            await finder.find(movie,episode,sources,.keep(rate))
+            guard let best = await finder.settle(.keep(rate),movie.minutes).best.first else { continue }
+            if !downloads.add(movie,episode,best,rate:rate,wifiOnly:rules.wifiOnly) { break }
             added += 1
         }
         return added
@@ -417,12 +446,16 @@ struct Resume:Identifiable {
         if on { all.insert(movie.id) } else { all.remove(movie.id) }
         account.following = all
     }
-    /// A copy that failed looks for a fresh link, since links go stale
+    /// A copy that failed looks for a fresh link, since links go stale. The same file goes on with what is already here.
     func retry(_ item:Download) async {
-        let finder = Finder()
-        await finder.find(item.movie,item.episode,account.sources,.keep(item.size))
-        guard let best = finder.ranked.best.first ?? finder.ranked.closest else { downloads.problem = "No source answered for \(item.name)."; return }
+        let finder = Finder(), rate = item.rate ?? downloads.rules.rate(film:item.film)
+        await finder.find(item.movie,item.episode,account.sources,.keep(rate))
+        if item.parts == true {
+            if let same = finder.rows.first(where:{ $0.byteCount == item.bytes && !$0.extraHeaders }) { downloads.renew(item.id,same); return }
+            if finder.rows.isEmpty { downloads.resume(item.id); return }
+        }
+        guard let best = await finder.settle(.keep(rate),item.movie.minutes).pick else { downloads.problem = "No source answered for \(item.name)."; return }
         downloads.remove(item.id)
-        downloads.add(item.movie,item.episode,best,size:item.size,wifiOnly:item.wifiOnly,whole:item.goal == nil)
+        downloads.add(item.movie,item.episode,best,rate:rate,wifiOnly:item.wifiOnly,whole:item.goal == nil)
     }
 }

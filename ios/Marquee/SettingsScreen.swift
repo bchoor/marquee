@@ -113,17 +113,28 @@ private struct AddonList:View {
     }
 }
 private struct Languages:View {
-    @AppStorage("player.audio") private var audio = ""
-    @AppStorage("player.captions") private var captions = ""
+    @AppStorage(Tongue.audioKey) private var audio = ""
+    @AppStorage(Tongue.captionKey) private var captions = ""
+    @AppStorage(Tongue.showKey) private var show = Tongue.Captions.auto.rawValue
     var body:some View {
         List {
             Group {
                 Section {
-                    LabeledContent("Audio",value:audio.isEmpty ? "English first" : "Your last pick")
-                    LabeledContent("Subtitles",value:captions.isEmpty ? "Automatic" : captions == "off" ? "Off" : "Your last pick")
-                    Button("Go back to automatic") { audio = ""; captions = "" }.disabled(audio.isEmpty && captions.isEmpty)
-                } footer: { Text("Pick a track in the player and it’s used from then on. Automatic shows English subtitles when the audio isn’t English.") }
+                    language("Audio",$audio,"This \(Screen.here.name)’s · \(Tongue.name(Tongue.home))")
+                    language("Subtitles",$captions,"Same as audio")
+                    Picker("Show subtitles",selection:$show) {
+                        Text("When the audio is another language").tag(Tongue.Captions.auto.rawValue)
+                        Text("Always").tag(Tongue.Captions.always.rawValue)
+                        Text("Off").tag(Tongue.Captions.off.rawValue)
+                    }
+                } footer: { Text("Sources in your language come first. A track picked in the player holds for that film or show.") }
             }.listRowBackground(Look.surface)
         }.sheetList().navigationTitle("Languages")
+    }
+    private func language(_ name:String,_ pick:Binding<String>,_ standard:String) -> some View {
+        Picker(name,selection:pick) {
+            Text(standard).tag("")
+            ForEach(Tongue.common.sorted { Tongue.name($0) < Tongue.name($1) },id:\.self) { Text(Tongue.name($0)).tag($0) }
+        }
     }
 }
