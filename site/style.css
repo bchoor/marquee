@@ -74,6 +74,7 @@ html{scroll-padding-top:72px}
 section{padding-block:72px;border-top:1px solid var(--line)}
 .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:48px;align-items:center}
 .row.flip .txt{order:2}
+.row.solo{grid-template-columns:minmax(0,760px);justify-content:center}
 @media (max-width:860px){.row{grid-template-columns:minmax(0,1fr);gap:24px}.row.flip .txt{order:0}}
 .txt{display:flex;flex-direction:column;gap:14px}
 .txt h2,.sec-h h2{font-size:clamp(28px,3.4vw,40px)}

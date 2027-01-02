@@ -22,10 +22,10 @@
   <!-- player -->
   <rect x="826" y="70" width="330" height="120" rx="12" fill="#fff" stroke="#c4dad2" stroke-width="2"/>
   <text x="846" y="104" font-size="22" font-weight="700" fill="#14201c">Player</text>
-  <text x="846" y="134" font-size="16" fill="#3d4a45">Fast start, live cushion,</text>
+  <text x="846" y="134" font-size="16" fill="#3d4a45">Live cushion,</text>
   <text x="846" y="158" font-size="16" fill="#3d4a45">sound converter, scrub pictures</text>
   <!-- side threads note -->
-  <text x="780" y="236" text-anchor="middle" font-size="15" fill="#3d4a45">Screen thread only draws; fetching and parsing run on side threads</text>
+  <text x="780" y="236" text-anchor="middle" font-size="15" fill="#3d4a45">Fetching and parsing run off the screen thread</text>
   <!-- arrows top -->
   <line x1="320" y1="130" x2="400" y2="130" stroke="#1f6f5c" stroke-width="2.5" marker-end="url(#a)"/>
   <path d="M320,270 L360,270 L360,160 L400,160" fill="none" stroke="#1f6f5c" stroke-width="2.5" marker-end="url(#a)"/>
